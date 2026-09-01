@@ -1,0 +1,121 @@
+"""The CWL + Duo state machine.
+
+Depends on a narrow PageLike protocol rather than Playwright, and takes its
+clock and sleep as arguments, so every branch here is testable in
+milliseconds with no browser. Task 9 supplies the real Playwright page.
+"""
+
+import asyncio
+import time
+from typing import Awaitable, Callable, Protocol
+
+from .errors import CredentialsRejected, DuoCodeVariantUnsupported, DuoNotApproved
+from .stores import Credentials
+from .targets import ServiceTarget
+
+Reporter = Callable[[str], Awaitable[None]]
+
+# Confirm these against _dev/FINDINGS.md before trusting them.
+USERNAME_SELECTORS = "input[name='username'], input#username, input[type='text']"
+PASSWORD_SELECTORS = "input[name='password'], input#password, input[type='password']"
+SUBMIT_SELECTORS = (
+    "button[type='submit'], input[type='submit'], "
+    "button[name='_eventId_proceed'], #cwl-login-button"
+)
+DUO_TRUST_SELECTORS = ["#trust-browser-button", "button:has-text('Yes, this is my device')"]
+DUO_CODE_SELECTORS = [".verification-code", "[data-testid='verification-code']"]
+
+PUSH_SENT_MESSAGE = "Push sent — approve it on your phone."
+
+
+class PageLike(Protocol):
+    @property
+    def url(self) -> str: ...
+    async def goto(self, url: str) -> None: ...
+    async def fill(self, selector: str, value: str) -> None: ...
+    async def click(self, selector: str) -> None: ...
+    async def is_visible(self, selector: str) -> bool: ...
+
+
+async def _any_visible(page: PageLike, selectors: list[str]) -> str | None:
+    for selector in selectors:
+        if await page.is_visible(selector):
+            return selector
+    return None
+
+
+async def perform_cwl_login(
+    page: PageLike,
+    target: ServiceTarget,
+    creds: Credentials,
+    report: Reporter | None = None,
+    *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    monotonic: Callable[[], float] = time.monotonic,
+    reject_timeout: float = 12.0,
+    duo_timeout: float = 180.0,
+    poll_interval: float = 0.5,
+) -> None:
+    """Drive `page` from wherever it is to an authenticated service page.
+
+    Assumes the caller has already navigated to `target.entry_url`. Returns
+    normally on success; the caller captures storage_state afterwards.
+    """
+    async def say(msg: str) -> None:
+        if report is not None:
+            await report(msg)
+
+    if target.is_authenticated(page.url):
+        return  # the seeded session carried us all the way
+
+    await page.fill(USERNAME_SELECTORS, creds.username)
+    await page.fill(PASSWORD_SELECTORS, creds.password)
+    await page.click(SUBMIT_SELECTORS)
+
+    # Fast rejection: a correct submit advances to Duo or to the service within
+    # seconds. If we are still on the IdP with a password field showing when the
+    # window closes, CWL refused us — say so now rather than after a 3-minute
+    # Duo wait that was never going to resolve.
+    deadline = monotonic() + reject_timeout
+    while monotonic() < deadline:
+        if target.is_duo(page.url) or target.is_authenticated(page.url):
+            break
+        await sleep(poll_interval)
+    else:
+        # PageLike.is_visible is not guaranteed to give a comma-joined
+        # selector list the CSS "OR" semantics a real Playwright page would
+        # (see PageLike below); check each alternative individually, the
+        # same way _any_visible does for the Duo selector lists.
+        password_alternatives = [s.strip() for s in PASSWORD_SELECTORS.split(",")]
+        if await _any_visible(page, password_alternatives) is not None:
+            raise CredentialsRejected(
+                "CWL rejected that username or password."
+            )
+        # Still on the IdP but no form: a slow redirect. Fall through.
+
+    if target.is_authenticated(page.url):
+        return  # Duo trust cookie was still valid; no push was sent
+
+    await say(PUSH_SENT_MESSAGE)
+    deadline = monotonic() + duo_timeout
+    while monotonic() < deadline:
+        if target.is_authenticated(page.url):
+            return
+
+        if (code_sel := await _any_visible(page, DUO_CODE_SELECTORS)) is not None:
+            raise DuoCodeVariantUnsupported(
+                "Duo asked for an on-screen verification code, which this "
+                "server cannot display. Sign in to the service once in your "
+                "own browser to reset the Duo prompt, then try again."
+            )
+
+        if (trust_sel := await _any_visible(page, DUO_TRUST_SELECTORS)) is not None:
+            await say("Approved. Remembering this device.")
+            await page.click(trust_sel)
+            return
+
+        await sleep(poll_interval)
+
+    raise DuoNotApproved(
+        "The Duo push was not approved in time. Check your phone and try again."
+    )
