@@ -157,10 +157,15 @@ async def ensure_session(
             try:
                 state = await browser.run(target, creds, report, seed)
             except CredentialsRejected:
-                # A stored password that CWL refuses is assumed stale, not
-                # mistyped: forget it and ask once for a current one. Without
-                # this, changing a CWL password would strand the user in a
-                # rejection loop.
+                # Any password that reaches this point came from the
+                # credential store: FileCredentialProvider persists what the
+                # user types before it is ever validated (see
+                # providers.py:FileCredentialProvider.provide), so a
+                # rejection here means the stored value is wrong, whether it
+                # went stale or was mistyped. Either way the fix is the
+                # same: forget it and ask once for a current one. The retry
+                # runs at most once, so a repeatedly wrong password cannot
+                # loop.
                 if attempt == 2 or not came_from_storage:
                     raise
                 await credentials.forget(user_id)
@@ -184,8 +189,15 @@ async def ensure_session(
         raise CredentialsRejected("CWL rejected that username or password.")
     except UbcAuthError as exc:
         if handle is not None:
-            handle.done(False, str(exc))
-            await asyncio.sleep(1.0)
+            try:
+                # Reporting the failure to the page must never obscure the
+                # failure itself: if done() (or the poll-visibility sleep)
+                # raises, swallow it here rather than let it replace the
+                # UbcAuthError we are already propagating.
+                handle.done(False, str(exc))
+                await asyncio.sleep(1.0)
+            except Exception:
+                pass
         raise
     finally:
         if handle is not None:

@@ -180,8 +180,11 @@ async def test_stale_stored_password_is_forgotten_and_retried_once(tmp_path, mon
     assert creds_store.read("jake") == Credentials("jakeg", "NEW")
 
 
-async def test_hand_entered_wrong_password_does_not_loop(tmp_path, monkeypatch):
-    """No stored password to blame, so a rejection surfaces immediately."""
+async def test_wrong_password_is_retried_once_then_raises(tmp_path, monkeypatch):
+    """A wrong password (typed fresh, then persisted by the file provider
+    before CWL ever validates it) is retried exactly once — the user is
+    asked again inside the same tool call — and only raises if the retry is
+    wrong too. It must not loop past that single retry."""
     sessions = FileSessionStore(tmp_path)
     creds_store = FileCredentialStore(tmp_path)
     runner = FakeRunner([CredentialsRejected("nope"), CredentialsRejected("nope")])
@@ -196,7 +199,8 @@ async def test_hand_entered_wrong_password_does_not_loop(tmp_path, monkeypatch):
             surface=surface,
             browser=runner,
         )
-    assert runner.launches <= 2
+    assert runner.launches == 2                     # exactly one retry
+    assert surface.opened == [True, True]            # initial prompt, then re-prompt
 
 
 async def test_previous_storage_state_is_seeded_into_the_browser(tmp_path, monkeypatch):
