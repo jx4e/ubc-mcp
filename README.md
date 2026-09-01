@@ -130,6 +130,17 @@ real CWL login against UBC and needs a Duo push approved on your own phone —
 it is not something to run unattended, and as of this writing it has never
 been run at all (see "Before your first real run" above for why).
 
+The `-s` flag above is not optional. The test drives the auth package
+directly, with no MCP client in the loop, so nothing prints the sign-in URL
+for you unless the test does it itself — without `-s`, pytest captures that
+print and a run that needs a password or a fresh Duo push just hangs with
+no visible way to proceed. There are two ways to run it:
+
+- **Nothing pre-set** — a URL is printed to the terminal; open it, enter
+  your CWL password, and approve the Duo push when it arrives.
+- **`UBC_CWL_USERNAME` / `UBC_CWL_PASSWORD` pre-set** — no page or URL is
+  needed; the Duo push still arrives on your phone and still needs approval.
+
 Design: `docs/superpowers/specs/2026-08-31-cwl-auth-design.md`
 Discovery notes: `_dev/FINDINGS.md` (not yet written — see "Before your first real run")
 
