@@ -31,48 +31,59 @@ These were settled during design and are not open questions:
    later concern and must not require rewriting the core.
 4. **No terminal, no headed browser.** The user must never be asked to run a
    command or watch an automation window drive itself. Playwright runs headless.
-5. **No credential storage.** The password is never written to disk, and macOS
-   Keychain is explicitly not used. Only session material persists.
+5. **No OS keystore.** macOS Keychain is explicitly not used, and neither is any
+   other platform keystore. Credentials persist as a plaintext `0600` file — see
+   *Credential storage* below for the tradeoff this accepts.
 6. **Nothing sensitive reaches the model.** Passwords, cookies, and
    `storage_state` must never appear in a tool result or the conversation
    transcript.
 
-## Why the password is never stored
+## Credential storage
 
-Two independent cookies in the saved session decide how much the user is asked
-for, and they expire on different schedules:
+The password is stored as plaintext in `~/.ubc-mcp/credentials.json`, mode
+`0600`, with parent directories mode `0700`. This is a deliberate, informed
+choice and the documentation must describe it plainly rather than implying more
+protection than exists.
+
+**Why plaintext rather than encrypted.** With no OS keystore in play, a
+decryption key would have to live on the same disk as the ciphertext, so
+anything able to read one can read the other. That is obfuscation, not
+encryption, and presenting it as encryption would mislead users about their own
+risk. The only genuine alternative is a user-typed passphrase, which would be
+entered as often as the password it replaces.
+
+**What this accepts.** Any process running as the user can read the file, where
+a platform keystore would gate access per application. The file is also included
+in anything that backs up or synchronises the home directory. For a CWL password
+— which unlocks email, transcripts, and finances — this is a real reduction in
+protection compared to a keystore, made knowingly in exchange for a login flow
+that never interrupts the user.
+
+**What this buys.** Two cookies in the saved session govern how often the user is
+interrupted, and they expire on different schedules:
 
 - The **CWL identity-provider session cookie** on `authentication.ubc.ca`. While
-  it is valid, no password is needed — the identity provider issues a fresh
-  assertion silently.
-- The **Duo device-trust cookie**, which lasts roughly 30 days. While it is
-  valid, no push is sent.
+  valid, the identity provider issues a fresh assertion silently.
+- The **Duo device-trust cookie**, roughly 30 days. While valid, no push is sent.
 
-So the password is only required once the identity-provider session lapses,
-which is also the moment a page has to open anyway. Storing the password would
-save the user a single form submission on that occasion.
+With the password stored, all four combinations of those two expiries resolve
+without human interaction except the Duo push itself. The login page then opens
+only on first run, or after the stored password stops working.
 
-**This depends on a lifetime that is currently unmeasured.** UBC's
-identity-provider session may last hours or weeks, and Shibboleth deployments
-commonly issue a browser-session cookie with an absolute server-side timeout on
-top. Discovery must measure it (see Step zero). If it turns out to be short — on
-the order of a day — the default of never persisting becomes materially more
-annoying than this design assumes, and `EnvCredentialProvider` moves from a
-documented convenience to the path most users will actually want. That is a
-documentation and default-recommendation change, not an architectural one.
+**Providers.** `CredentialProvider` remains the seam, with three implementations:
 
-An encrypted credentials file was considered and rejected: without an OS
-keystore the decryption key would have to sit next to the ciphertext, which is
-obfuscation rather than encryption.
+- `FileCredentialProvider` (default) — reads the `0600` file; on a miss,
+  delegates to the login surface and writes what it receives.
+- `EnvCredentialProvider` — reads `UBC_CWL_USERNAME` / `UBC_CWL_PASSWORD`.
+  Takes precedence over the file when set, for Cowork and CI.
+- `PromptCredentialProvider` — never persists; asks every time. Available for
+  users who want the file-free posture.
 
-So the password is read from the login page, held in memory for the duration of
-one login, used, and dropped. The `CredentialProvider` protocol remains as a
-seam, with two implementations:
-
-- `PromptCredentialProvider` (default) — never persists; asks the human.
-- `EnvCredentialProvider` (opt-in) — reads `UBC_CWL_USERNAME` /
-  `UBC_CWL_PASSWORD`. Documented as a convenience with a plaintext-config
-  tradeoff, not the recommended path.
+**Rotation.** A stored password that CWL rejects is assumed stale rather than
+mistyped: the flow deletes the stored credentials, then re-opens the login
+surface to collect a fresh password. Without this, a user who changed their CWL
+password would be stuck in a rejection loop with no way out but deleting a file
+they don't know about.
 
 ## How the password is collected
 
@@ -105,9 +116,10 @@ One page does all human interaction, and it opens only when the human must act:
 | Situation | What the user sees |
 |---|---|
 | Service session still valid | Nothing. No page opens, no browser launches. |
-| Service session expired, CWL identity-provider session still valid | Nothing. Silent headless re-login, no password, no push. |
-| Identity-provider session expired, Duo trust cookie valid | Page opens with a masked password field. No push. |
-| Both expired | Password field, then "Approve the push on your phone", then "Signed in." |
+| Service session expired, identity-provider session still valid | Nothing. Silent headless re-login. |
+| Identity-provider session expired, Duo trust cookie valid | Nothing. Silent re-login with the stored password, no push. |
+| Duo trust cookie also expired | Page opens: "Approve the push on your phone", then "Signed in." No password field. |
+| First run, or the stored password no longer works | Page opens with a masked password field, then the Duo step above. |
 
 The page live-updates through the flow, so it doubles as the progress display
 for the blocking tool call. There is exactly one thing a non-technical user ever
@@ -230,8 +242,9 @@ mode `0600`, creating parent directories with mode `0700`.
    unauthenticated requests to CWL rather than returning 401. Valid → return.
    This is the common path and costs roughly 100ms with no browser.
 2. **Obtain credentials** from the `CredentialProvider`. The default
-   implementation opens the login surface with `need_password=True` and awaits
-   the form submission.
+   implementation returns the stored pair, or — on a miss — opens the login
+   surface with `need_password=True`, awaits the form submission, and persists
+   the result.
 3. **Launch headless Chromium**, seeding the context with the stored
    `storage_state` so the Duo trust cookie is presented. Navigate to
    `target.entry_url`.
@@ -240,9 +253,13 @@ mode `0600`, creating parent directories with mode `0700`.
 5. **Fill and submit the CWL form.**
 6. **Fast rejection check.** Wait up to 12s for the URL to advance to Duo or to
    the authenticated host. If it does not advance *and* the password field is
-   still visible, CWL rejected the credentials — raise `CredentialsRejected`
-   immediately. This is deliberately conservative: a slow but valid login falls
-   through to the normal wait rather than being misreported.
+   still visible, CWL rejected the credentials. If the password came from
+   storage, delete it and restart the flow once from step 2 so the user is
+   prompted for a current one; if it was just entered by hand, raise
+   `CredentialsRejected`. The retry happens at most once per call, so a genuinely
+   wrong password cannot loop. This check is deliberately conservative: a slow
+   but valid login falls through to the normal wait rather than being
+   misreported.
 7. **Duo.** Wait for either the authenticated host or `duosecurity.com`.
    - Reached the service directly → the trust cookie was still good, no push was
      sent. Continue.
@@ -281,7 +298,7 @@ unable to tell whether the password was wrong or the push was ignored.
 |---|---|
 | `ubc_login(service="canvas")` | Ensures a valid session, opening the login surface only if human action is required. Returns a status sentence. |
 | `ubc_auth_status()` | Per service: valid / expired / never logged in, plus remaining Duo trust window. |
-| `ubc_logout(service=None)` | Deletes the stored session for one service, or all of them. |
+| `ubc_logout(service=None, forget_password=False)` | Deletes the stored session for one service, or all of them. With `forget_password=True`, also deletes the stored credentials file. |
 
 All three return human-readable strings. **None of them ever returns cookies or
 `storage_state`.**
@@ -302,15 +319,17 @@ testable with no browser and no network.
 
 **Layer 1 — pure units.**
 `storage_state` → `httpx.Cookies` conversion; Duo trust expiry derived from
-cookie expiry; session file round-trip asserting `0600`; table-driven URL
-classification (`is_authenticated` / `is_idp` / `is_duo`) over URLs captured in
-discovery.
+cookie expiry; session and credential file round-trips asserting `0600` on the
+files and `0700` on their directories; `EnvCredentialProvider` precedence over
+the file; table-driven URL classification (`is_authenticated` / `is_idp` /
+`is_duo`) over URLs captured in discovery.
 
 **Layer 2 — flow logic against a fake page.**
 Scripted URL sequences driven through the real state machine:
 - trust cookie still valid → straight through, no push, no trust click
 - push → approval → trust button clicked → success
-- wrong password → `CredentialsRejected` within seconds
+- wrong hand-entered password → `CredentialsRejected` within seconds
+- stale stored password → credentials deleted, surface re-opened, one retry only
 - push never approved → `DuoNotApproved` after the timeout
 - Duo code variant detected → clear error, no hang
 
@@ -337,10 +356,10 @@ guessed:
 - the post-authentication success marker;
 - a cheap authenticated-only endpoint suitable for `session_probe`, and what an
   unauthenticated request to it actually returns;
-- **how long the CWL identity-provider session lasts**, and whether its cookie
-  survives a `storage_state` round-trip. This is the number that decides how
-  often a user is asked for a password, so it drives which credential provider
-  the documentation recommends.
+- how long the CWL identity-provider session lasts, and whether its cookie
+  survives a `storage_state` round-trip. With the password stored this no longer
+  drives the default, but it determines how often a browser has to launch at all,
+  which is the difference between a 100ms tool call and a multi-second one.
 
 The selectors and URL predicates used in layers 1–2 come from these fixtures.
 Sanitized copies are committed to `tests/fixtures/`; raw captures stay in
