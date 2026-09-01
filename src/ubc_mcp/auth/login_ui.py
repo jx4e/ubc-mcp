@@ -9,7 +9,7 @@ a CWL password.
 """
 
 import asyncio
-import json
+import html
 import secrets
 import time
 
@@ -142,7 +142,9 @@ class LocalLoginHandle:
     # --- routes ---
 
     def _check(self, request: Request) -> Response | None:
-        if not secrets.compare_digest(request.path_params["token"], self._token):
+        if not secrets.compare_digest(
+            request.path_params["token"].encode(), self._token.encode()
+        ):
             return Response("Not found", status_code=404)
         if time.monotonic() > self._expires_at:
             return Response("This sign-in link has expired.", status_code=410)
@@ -158,7 +160,7 @@ class LocalLoginHandle:
         )
         return HTMLResponse(_PAGE.format(
             form_display="block" if self._need_password else "none",
-            initial_message=self._message,
+            initial_message=html.escape(self._message),
             password_field=password_field,
             base=f"/login/{self._token}",
         ))
@@ -168,8 +170,8 @@ class LocalLoginHandle:
             return bad
         if self._submitted:
             return JSONResponse({"error": "already submitted"}, status_code=409)
-        form = await request.form()
         self._submitted = True
+        form = await request.form()
         if not self._creds.done():
             self._creds.set_result(
                 Credentials(str(form.get("username", "")), str(form.get("password", "")))

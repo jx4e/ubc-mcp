@@ -157,3 +157,49 @@ async def test_two_handles_get_different_ports_and_tokens():
     finally:
         await a.aclose()
         await b.aclose()
+
+
+async def test_non_ascii_token_404s_not_500():
+    surface = LocalLoginSurface()
+    handle = await surface.open(need_password=True)
+    try:
+        base = handle.url.rsplit("/login/", 1)[0]
+        async with httpx.AsyncClient() as client:
+            r = await client.get(f"{base}/login/h%C3%A9llo-not-the-real-token")
+        assert r.status_code == 404
+    finally:
+        await handle.aclose()
+
+
+async def test_concurrent_submissions_exactly_one_succeeds():
+    surface = LocalLoginSurface()
+    handle = await surface.open(need_password=True)
+    try:
+        asyncio.create_task(handle.await_credentials())
+        async with httpx.AsyncClient() as client:
+            first, second = await asyncio.gather(
+                client.post(
+                    handle.url + "/credentials",
+                    data={"username": "a", "password": "b"},
+                ),
+                client.post(
+                    handle.url + "/credentials",
+                    data={"username": "c", "password": "d"},
+                ),
+            )
+        assert sorted([first.status_code, second.status_code]) == [200, 409]
+    finally:
+        await handle.aclose()
+
+
+async def test_initial_message_is_html_escaped():
+    surface = LocalLoginSurface()
+    handle = await surface.open(need_password=False)
+    try:
+        handle.status("<script>alert(1)</script>")
+        async with httpx.AsyncClient() as client:
+            body = (await client.get(handle.url)).text
+        assert "<script>alert(1)</script>" not in body
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
+    finally:
+        await handle.aclose()
