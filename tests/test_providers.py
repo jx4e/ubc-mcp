@@ -1,6 +1,6 @@
 import pytest
 
-from ubc_mcp.auth.errors import CredentialsUnavailable
+from ubc_mcp.auth.errors import CredentialsUnavailable, LoginCancelled
 from ubc_mcp.auth.providers import (
     ChainCredentialProvider,
     EnvCredentialProvider,
@@ -11,12 +11,16 @@ from ubc_mcp.auth.stores import Credentials, FileCredentialStore
 
 
 class FakeHandle:
-    def __init__(self, creds):
+    def __init__(self, creds, raise_on_credentials=False):
         self._creds = creds
+        self._raise_on_credentials = raise_on_credentials
         self.statuses = []
         self.finished = None
+        self.closed = False
 
     async def await_credentials(self):
+        if self._raise_on_credentials:
+            raise LoginCancelled()
         return self._creds
 
     def status(self, msg):
@@ -29,15 +33,22 @@ class FakeHandle:
     def url(self):
         return "http://127.0.0.1:1/login/tok"
 
+    async def aclose(self):
+        self.closed = True
+
 
 class FakeSurface:
-    def __init__(self, creds):
+    def __init__(self, creds, raise_on_credentials=False):
         self._creds = creds
+        self._raise_on_credentials = raise_on_credentials
         self.opened = []
+        self.handles = []
 
     async def open(self, *, need_password: bool):
         self.opened.append(need_password)
-        return FakeHandle(self._creds)
+        handle = FakeHandle(self._creds, raise_on_credentials=self._raise_on_credentials)
+        self.handles.append(handle)
+        return handle
 
 
 async def test_env_provider_reads_env(monkeypatch):
@@ -146,4 +157,47 @@ async def test_chain_forget_forgets_every_member(tmp_path, monkeypatch):
         FileCredentialProvider(store, FakeSurface(Credentials("a", "b"))),
     ])
     await chain.forget("jake")
+    assert store.read("jake") is None
+
+
+async def test_file_provider_closes_handle_on_success(tmp_path):
+    store = FileCredentialStore(tmp_path)
+    surface = FakeSurface(Credentials("jakeg", "hunter2"))
+    await FileCredentialProvider(store, surface).provide("jake", "login")
+    assert len(surface.handles) == 1
+    assert surface.handles[0].closed is True
+
+
+async def test_prompt_provider_closes_handle_on_success(tmp_path):
+    surface = FakeSurface(Credentials("jakeg", "hunter2"))
+    await PromptCredentialProvider(surface).provide("jake", "login")
+    assert len(surface.handles) == 1
+    assert surface.handles[0].closed is True
+
+
+async def test_file_provider_closes_handle_on_cancellation(tmp_path):
+    store = FileCredentialStore(tmp_path)
+    surface = FakeSurface(Credentials("jakeg", "hunter2"), raise_on_credentials=True)
+    provider = FileCredentialProvider(store, surface)
+    with pytest.raises(LoginCancelled):
+        await provider.provide("jake", "login")
+    assert len(surface.handles) == 1
+    assert surface.handles[0].closed is True
+
+
+async def test_prompt_provider_closes_handle_on_cancellation(tmp_path):
+    surface = FakeSurface(Credentials("jakeg", "hunter2"), raise_on_credentials=True)
+    provider = PromptCredentialProvider(surface)
+    with pytest.raises(LoginCancelled):
+        await provider.provide("jake", "login")
+    assert len(surface.handles) == 1
+    assert surface.handles[0].closed is True
+
+
+async def test_file_provider_does_not_persist_on_cancellation(tmp_path):
+    store = FileCredentialStore(tmp_path)
+    surface = FakeSurface(Credentials("jakeg", "hunter2"), raise_on_credentials=True)
+    provider = FileCredentialProvider(store, surface)
+    with pytest.raises(LoginCancelled):
+        await provider.provide("jake", "login")
     assert store.read("jake") is None

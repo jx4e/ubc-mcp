@@ -71,9 +71,12 @@ class FileCredentialProvider:
         if stored is not None:
             return stored
         handle = await self._surface.open(need_password=True)
-        creds = await handle.await_credentials()
-        self._store.write(user_id, creds)
-        return creds
+        try:
+            creds = await handle.await_credentials()
+            self._store.write(user_id, creds)
+            return creds
+        finally:
+            await handle.aclose()
 
     async def forget(self, user_id: str) -> None:
         self._store.delete(user_id)
@@ -87,7 +90,10 @@ class PromptCredentialProvider:
 
     async def provide(self, user_id: str, reason: str) -> Credentials:
         handle = await self._surface.open(need_password=True)
-        return await handle.await_credentials()
+        try:
+            return await handle.await_credentials()
+        finally:
+            await handle.aclose()
 
     async def forget(self, user_id: str) -> None:
         return None  # nothing was kept
