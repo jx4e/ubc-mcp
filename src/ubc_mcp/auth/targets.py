@@ -19,6 +19,7 @@ def host_matches(host: str, domain: str) -> bool:
     Deliberately not a substring test: `good.example.attacker.net` contains
     `good.example` but must not match it.
     """
+    domain = domain.lower()
     return host == domain or host.endswith("." + domain)
 
 

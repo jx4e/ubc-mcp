@@ -84,7 +84,7 @@ async def perform_cwl_login(
     else:
         # PageLike.is_visible is not guaranteed to give a comma-joined
         # selector list the CSS "OR" semantics a real Playwright page would
-        # (see PageLike below); check each alternative individually, the
+        # (see PageLike above); check each alternative individually, the
         # same way _any_visible does for the Duo selector lists.
         password_alternatives = [s.strip() for s in PASSWORD_SELECTORS.split(",")]
         if await _any_visible(page, password_alternatives) is not None:
