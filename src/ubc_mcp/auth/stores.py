@@ -69,8 +69,14 @@ class FileSessionStore:
         if not path.exists():
             return None
         try:
-            return Session.from_json(json.loads(path.read_text()))
-        except (json.JSONDecodeError, KeyError, ValueError):
+            data = json.loads(path.read_text())
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(data, dict):
+            return None
+        try:
+            return Session.from_json(data)
+        except (KeyError, ValueError, TypeError):
             return None
 
     def save(self, session: Session) -> None:

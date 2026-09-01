@@ -60,6 +60,42 @@ def test_session_file_is_0600_and_dirs_are_0700(tmp_path):
     assert _mode(path.parent.parent) == 0o700
 
 
+def test_session_survives_top_level_list(tmp_path):
+    """A hand-edited or truncated file must not crash the server."""
+    store = FileSessionStore(tmp_path)
+    path = store._path("jake", "canvas")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps([1, 2, 3]))
+    assert store.load("jake", "canvas") is None
+
+
+def test_session_survives_non_string_created_at(tmp_path):
+    """A hand-edited or truncated file must not crash the server."""
+    store = FileSessionStore(tmp_path)
+    path = store._path("jake", "canvas")
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps(
+            {
+                "user_id": "jake",
+                "service": "canvas",
+                "storage_state": {"cookies": [], "origins": []},
+                "created_at": 123,
+            }
+        )
+    )
+    assert store.load("jake", "canvas") is None
+
+
+def test_session_survives_invalid_json(tmp_path):
+    """A hand-edited or truncated file must not crash the server."""
+    store = FileSessionStore(tmp_path)
+    path = store._path("jake", "canvas")
+    path.parent.mkdir(parents=True)
+    path.write_text("{not json")
+    assert store.load("jake", "canvas") is None
+
+
 def test_credentials_round_trip(tmp_path):
     store = FileCredentialStore(tmp_path)
     store.write("jake", Credentials("jakeg", "hunter2"))
