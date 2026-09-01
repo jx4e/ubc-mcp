@@ -111,13 +111,19 @@ async def logout(
     return message
 
 
+def _unknown_service_message(service: str) -> str:
+    return f"Unknown service '{service}'. Known: {', '.join(sorted(TARGETS))}."
+
+
 @server.tool(name="ubc_login")
-async def ubc_login(service: str = "canvas", ctx: Context = None) -> str:
+async def ubc_login(service: str = "canvas", ctx: Context | None = None) -> str:
     """Ensure a valid UBC session, prompting for sign-in only if needed."""
     try:
-        return await login(service, ctx)
+        get_target(service)
     except KeyError:
-        return f"Unknown service '{service}'. Known: {', '.join(sorted(TARGETS))}."
+        return _unknown_service_message(service)
+    try:
+        return await login(service, ctx)
     except UbcAuthError as exc:
         return str(exc)
 
@@ -131,6 +137,11 @@ async def ubc_auth_status() -> str:
 @server.tool(name="ubc_logout")
 async def ubc_logout(service: str | None = None, forget_password: bool = False) -> str:
     """Delete saved UBC sessions, and optionally the stored CWL password."""
+    if service is not None:
+        try:
+            get_target(service)
+        except KeyError:
+            return _unknown_service_message(service)
     return await logout(service, forget_password)
 
 
