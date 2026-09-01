@@ -18,6 +18,9 @@ dev = [
     "pytest-asyncio>=0.23",
 ]
 
+[project.scripts]
+ubc-mcp = "ubc_mcp.server:main"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
