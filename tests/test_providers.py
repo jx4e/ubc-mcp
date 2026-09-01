@@ -147,7 +147,24 @@ async def test_chain_raises_when_every_provider_is_unavailable(monkeypatch):
         await chain.provide("jake", "login")
 
 
-async def test_chain_forget_forgets_every_member(tmp_path, monkeypatch):
+async def test_chain_forget_only_forgets_the_provider_that_served(tmp_path, monkeypatch):
+    """A rejected env password must not destroy an untried, possibly-good
+    file password: forget() should only ever act on whichever provider
+    actually served the credential that was just rejected."""
+    monkeypatch.setenv("UBC_CWL_USERNAME", "fromenv")
+    monkeypatch.setenv("UBC_CWL_PASSWORD", "envpw")
+    store = FileCredentialStore(tmp_path)
+    store.write("jake", Credentials("fromfile", "filepw"))
+    chain = ChainCredentialProvider([
+        EnvCredentialProvider(),
+        FileCredentialProvider(store, FakeSurface(Credentials("a", "b"))),
+    ])
+    await chain.provide("jake", "login")  # env serves
+    await chain.forget("jake")
+    assert store.read("jake") == Credentials("fromfile", "filepw")
+
+
+async def test_chain_forget_after_file_served_deletes_it(tmp_path, monkeypatch):
     monkeypatch.delenv("UBC_CWL_USERNAME", raising=False)
     monkeypatch.delenv("UBC_CWL_PASSWORD", raising=False)
     store = FileCredentialStore(tmp_path)
@@ -156,8 +173,22 @@ async def test_chain_forget_forgets_every_member(tmp_path, monkeypatch):
         EnvCredentialProvider(),
         FileCredentialProvider(store, FakeSurface(Credentials("a", "b"))),
     ])
+    await chain.provide("jake", "login")  # env unavailable, file serves
     await chain.forget("jake")
     assert store.read("jake") is None
+
+
+async def test_chain_forget_before_anything_served_is_a_noop(tmp_path, monkeypatch):
+    monkeypatch.delenv("UBC_CWL_USERNAME", raising=False)
+    monkeypatch.delenv("UBC_CWL_PASSWORD", raising=False)
+    store = FileCredentialStore(tmp_path)
+    store.write("jake", Credentials("fromfile", "filepw"))
+    chain = ChainCredentialProvider([
+        EnvCredentialProvider(),
+        FileCredentialProvider(store, FakeSurface(Credentials("a", "b"))),
+    ])
+    await chain.forget("jake")  # nothing has been provide()d yet
+    assert store.read("jake") == Credentials("fromfile", "filepw")
 
 
 async def test_file_provider_closes_handle_on_success(tmp_path):

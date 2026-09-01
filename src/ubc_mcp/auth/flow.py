@@ -157,15 +157,17 @@ async def ensure_session(
             try:
                 state = await browser.run(target, creds, report, seed)
             except CredentialsRejected:
-                # Any password that reaches this point came from the
-                # credential store: FileCredentialProvider persists what the
-                # user types before it is ever validated (see
-                # providers.py:FileCredentialProvider.provide), so a
-                # rejection here means the stored value is wrong, whether it
-                # went stale or was mistyped. Either way the fix is the
-                # same: forget it and ask once for a current one. The retry
-                # runs at most once, so a repeatedly wrong password cannot
-                # loop.
+                # The password that reached this point came from whichever
+                # provider served it (env, file, or a fresh prompt) — the
+                # `credentials` argument is typically a ChainCredentialProvider
+                # (see providers.py) that tries them in order and remembers
+                # only the one that actually answered. A rejection means that
+                # provider's value is wrong, so `forget` is asked to act on
+                # it alone: an env override that is wrong does not destroy a
+                # perfectly good stored file password, and a stored password
+                # that is wrong does get deleted so the retry can ask a human
+                # for a current one. The retry runs at most once, so a
+                # repeatedly wrong password cannot loop.
                 if attempt == 2 or not came_from_storage:
                     raise
                 await credentials.forget(user_id)

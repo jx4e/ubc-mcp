@@ -100,20 +100,31 @@ class PromptCredentialProvider:
 
 
 class ChainCredentialProvider:
-    """Tries each provider in order, skipping those with nothing to offer."""
+    """Tries each provider in order, skipping those with nothing to offer.
+
+    Only the provider that actually served the last credential is a
+    candidate to forget it: the others never handed anything out, so a
+    rejection tells us nothing about whether their values (if any) are
+    good or bad.
+    """
 
     def __init__(self, providers: Sequence[CredentialProvider]) -> None:
         self._providers = list(providers)
+        self._last: CredentialProvider | None = None
 
     async def provide(self, user_id: str, reason: str) -> Credentials:
         last: CredentialsUnavailable | None = None
         for provider in self._providers:
             try:
-                return await provider.provide(user_id, reason)
+                creds = await provider.provide(user_id, reason)
+                self._last = provider
+                return creds
             except CredentialsUnavailable as exc:
                 last = exc
         raise last or CredentialsUnavailable("no credential provider is configured")
 
     async def forget(self, user_id: str) -> None:
-        for provider in self._providers:
-            await provider.forget(user_id)
+        if self._last is None:
+            return  # nothing has been served yet; no one to blame
+        provider, self._last = self._last, None
+        await provider.forget(user_id)
