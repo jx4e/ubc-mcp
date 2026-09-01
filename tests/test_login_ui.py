@@ -192,6 +192,19 @@ async def test_concurrent_submissions_exactly_one_succeeds():
         await handle.aclose()
 
 
+async def test_ttl_expiry_releases_await_credentials():
+    """A human who opens the page and walks away must not leave the tool
+    call blocked forever: the TTL itself has to resolve the waiter, not
+    just make the HTTP endpoints 410."""
+    surface = LocalLoginSurface(ttl_seconds=0.2)
+    handle = await surface.open(need_password=True)
+    try:
+        with pytest.raises(LoginCancelled):
+            await asyncio.wait_for(handle.await_credentials(), timeout=1.0)
+    finally:
+        await handle.aclose()
+
+
 async def test_initial_message_is_html_escaped():
     surface = LocalLoginSurface()
     handle = await surface.open(need_password=False)

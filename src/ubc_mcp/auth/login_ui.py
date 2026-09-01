@@ -65,6 +65,7 @@ if (form) form.addEventListener('submit', async (e) => {{
     headers: {{'Content-Type': 'application/x-www-form-urlencoded'}},
     body: new URLSearchParams(new FormData(form)),
   }});
+  msg.textContent = 'Password received. Sign-in continues \\u2014 you can close this tab.';
 }});
 setInterval(async () => {{
   try {{
@@ -85,6 +86,12 @@ class LocalLoginHandle:
         self._token = secrets.token_urlsafe(32)
         self._expires_at = time.monotonic() + ttl_seconds
         self._creds: asyncio.Future[Credentials] = asyncio.get_running_loop().create_future()
+        # No production caller of open()/start() is guaranteed to ever await
+        # await_credentials() (ensure_session's status-only handle is the
+        # common case), so an expiry or an aclose() below may resolve this
+        # future with nobody listening. Retrieve any exception ourselves so
+        # asyncio never logs "Future exception was never retrieved".
+        self._creds.add_done_callback(lambda f: f.cancelled() or f.exception())
         self._submitted = False
         self._state = "pending"
         self._message = (
@@ -92,6 +99,7 @@ class LocalLoginHandle:
         )
         self._server: uvicorn.Server | None = None
         self._task: asyncio.Task | None = None
+        self._expiry_task: asyncio.Task | None = None
         self._port: int | None = None
 
     # --- LoginHandle protocol ---
@@ -127,8 +135,28 @@ class LocalLoginHandle:
         while not self._server.started:
             await asyncio.sleep(0.01)
         self._port = self._server.servers[0].sockets[0].getsockname()[1]
+        self._expiry_task = asyncio.create_task(self._expire())
+
+    async def _expire(self) -> None:
+        """Release await_credentials at the TTL even if nobody ever submits
+        the form and nobody calls aclose(). Without this, a human who opens
+        the page, walks away, and lets it 410 leaves the tool call — and
+        whatever is blocked on await_credentials() — waiting forever."""
+        remaining = self._expires_at - time.monotonic()
+        if remaining > 0:
+            await asyncio.sleep(remaining)
+        if not self._creds.done():
+            self._creds.set_exception(
+                LoginCancelled("This sign-in link expired before it was used.")
+            )
 
     async def aclose(self) -> None:
+        if self._expiry_task is not None:
+            self._expiry_task.cancel()
+            try:
+                await self._expiry_task
+            except asyncio.CancelledError:
+                pass
         if not self._creds.done():
             self._creds.set_exception(LoginCancelled("The login page closed before sign-in finished."))
         if self._server is not None:
