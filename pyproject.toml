@@ -1,0 +1,36 @@
+[project]
+name = "ubc-mcp"
+version = "0.1.0"
+description = "Unofficial MCP servers for UBC services"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=2.1.1",
+    "playwright>=1.40",
+    "httpx>=0.27",
+    "starlette>=0.37",
+    "uvicorn>=0.30",
+    "beautifulsoup4>=4.12",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+]
+
+[project.scripts]
+ubc-mcp = "ubc_mcp.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ubc_mcp"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = [
+    "live: hits real CWL and Duo; requires UBC_LIVE_TESTS=1 and a human to approve a Duo push",
+]

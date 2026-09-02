@@ -1,0 +1,185 @@
+import pytest
+
+from ubc_mcp.auth.cwl import perform_cwl_login
+from ubc_mcp.auth.errors import (
+    CredentialsRejected,
+    DuoCodeVariantUnsupported,
+    DuoNotApproved,
+)
+from ubc_mcp.auth.stores import Credentials
+from ubc_mcp.auth.targets import CANVAS
+
+CREDS = Credentials("jakeg", "hunter2")
+
+CANVAS_URL = "https://canvas.ubc.ca/?login_success=1"
+IDP_URL = "https://authentication.ubc.ca/idp/profile/SAML2/Redirect/SSO"
+DUO_URL = "https://api-abc123.duosecurity.com/frame/prompt"
+
+
+class FakePage:
+    """A scripted page. `script` maps an action to the URL it lands on;
+    `url_after_polls` advances the URL as the flow polls, which is how a Duo
+    approval arriving late is simulated."""
+
+    def __init__(self, *, start_url, on_submit=None, visible=(), url_after_polls=None):
+        self._url = start_url
+        self._on_submit = on_submit
+        self._visible = set(visible)
+        self._url_after_polls = url_after_polls or {}
+        self.polls = 0
+        self.filled: dict[str, str] = {}
+        self.clicked: list[str] = []
+        self.goto_urls: list[str] = []
+
+    @property
+    def url(self) -> str:
+        return self._url
+
+    async def goto(self, url: str) -> None:
+        self.goto_urls.append(url)
+        self._url = url
+
+    async def fill(self, selector: str, value: str) -> None:
+        self.filled[selector] = value
+
+    async def click(self, selector: str) -> None:
+        self.clicked.append(selector)
+        if self._on_submit is not None and selector not in self._visible:
+            self._url = self._on_submit
+
+    async def is_visible(self, selector: str) -> bool:
+        return selector in self._visible
+
+    def hide(self, selector: str) -> None:
+        self._visible.discard(selector)
+
+    def tick(self) -> None:
+        self.polls += 1
+        if self.polls in self._url_after_polls:
+            self._url = self._url_after_polls[self.polls]
+
+
+def make_clock(page):
+    """A monotonic clock that advances one second per call and ticks the page,
+    so polling loops make progress without real time passing."""
+    t = {"now": 0.0}
+
+    async def sleep(_seconds):
+        page.tick()
+
+    def monotonic():
+        t["now"] += 1.0
+        return t["now"]
+
+    return sleep, monotonic
+
+
+class Recorder:
+    """Collects the status messages the flow reports."""
+
+    def __init__(self):
+        self.statuses = []
+
+    async def __call__(self, msg):
+        self.statuses.append(msg)
+
+
+async def test_already_authenticated_on_arrival_does_nothing():
+    page = FakePage(start_url=CANVAS_URL)
+    sleep, monotonic = make_clock(page)
+    await perform_cwl_login(page, CANVAS, CREDS, None, sleep=sleep, monotonic=monotonic)
+    assert page.filled == {}
+    assert page.clicked == []
+
+
+async def test_straight_through_when_duo_trust_still_valid():
+    """CWL submit lands directly on Canvas: trust cookie was good, no push."""
+    page = FakePage(start_url=IDP_URL, on_submit=CANVAS_URL)
+    sleep, monotonic = make_clock(page)
+    report = Recorder()
+    await perform_cwl_login(page, CANVAS, CREDS, report, sleep=sleep, monotonic=monotonic)
+    assert page.filled  # credentials were entered
+    assert not any("phone" in s.lower() for s in report.statuses)
+
+
+async def test_push_then_approval_then_trust_button():
+    page = FakePage(
+        start_url=IDP_URL,
+        on_submit=DUO_URL,
+        visible=["#trust-browser-button"],
+        url_after_polls={3: DUO_URL},
+    )
+    sleep, monotonic = make_clock(page)
+    report = Recorder()
+    await perform_cwl_login(page, CANVAS, CREDS, report, sleep=sleep, monotonic=monotonic)
+    assert "#trust-browser-button" in page.clicked
+    assert any("phone" in s.lower() for s in report.statuses)
+
+
+async def test_approval_without_trust_prompt_still_succeeds():
+    """Some Duo configs skip the trust prompt and go straight to the service."""
+    page = FakePage(start_url=IDP_URL, on_submit=DUO_URL, url_after_polls={2: CANVAS_URL})
+    sleep, monotonic = make_clock(page)
+    await perform_cwl_login(page, CANVAS, CREDS, None, sleep=sleep, monotonic=monotonic)
+    assert "#trust-browser-button" not in page.clicked
+
+
+async def test_wrong_password_rejected_fast():
+    """Never leaves the IdP and the password field is still on screen."""
+    page = FakePage(
+        start_url=IDP_URL,
+        on_submit=IDP_URL,
+        visible=["input[name='password']"],
+    )
+    sleep, monotonic = make_clock(page)
+    with pytest.raises(CredentialsRejected):
+        await perform_cwl_login(page, CANVAS, CREDS, None, sleep=sleep, monotonic=monotonic,
+                                reject_timeout=5.0)
+
+
+async def test_slow_but_valid_login_is_not_reported_as_rejected():
+    """Still on the IdP when the reject window closes, but no password field:
+    that is a slow redirect, not a rejection."""
+    page = FakePage(start_url=IDP_URL, on_submit=IDP_URL, url_after_polls={8: CANVAS_URL})
+    sleep, monotonic = make_clock(page)
+    await perform_cwl_login(page, CANVAS, CREDS, None, sleep=sleep, monotonic=monotonic,
+                            reject_timeout=5.0)
+
+
+async def test_push_never_approved_raises_duo_not_approved():
+    page = FakePage(start_url=IDP_URL, on_submit=DUO_URL)
+    sleep, monotonic = make_clock(page)
+    with pytest.raises(DuoNotApproved):
+        await perform_cwl_login(page, CANVAS, CREDS, None, sleep=sleep, monotonic=monotonic,
+                                duo_timeout=10.0)
+
+
+async def test_duo_code_variant_raises_a_specific_error():
+    page = FakePage(
+        start_url=IDP_URL,
+        on_submit=DUO_URL,
+        visible=[".verification-code"],
+    )
+    sleep, monotonic = make_clock(page)
+    with pytest.raises(DuoCodeVariantUnsupported):
+        await perform_cwl_login(page, CANVAS, CREDS, None, sleep=sleep, monotonic=monotonic,
+                                duo_timeout=10.0)
+
+
+async def test_no_secret_appears_in_any_status_message():
+    page = FakePage(start_url=IDP_URL, on_submit=DUO_URL, url_after_polls={2: CANVAS_URL})
+    sleep, monotonic = make_clock(page)
+    report = Recorder()
+    await perform_cwl_login(page, CANVAS, CREDS, report, sleep=sleep, monotonic=monotonic)
+    joined = " ".join(report.statuses)
+    assert "hunter2" not in joined
+    assert "jakeg" not in joined
+
+
+async def test_credentials_rejected_message_has_no_password():
+    page = FakePage(start_url=IDP_URL, on_submit=IDP_URL, visible=["input[name='password']"])
+    sleep, monotonic = make_clock(page)
+    with pytest.raises(CredentialsRejected) as exc:
+        await perform_cwl_login(page, CANVAS, CREDS, None, sleep=sleep, monotonic=monotonic,
+                                reject_timeout=5.0)
+    assert "hunter2" not in str(exc.value)
