@@ -104,19 +104,38 @@ needed depends on Shibboleth's server-side timeout.
 **`canvas.ubc.ca`**: `canvas_session`, `_csrf_token`, `log_session_id` — all
 session cookies. Plus `last_known_canvas_host` on `sso.canvaslms.com`.
 
-## Still unconfirmed: the Duo trust-button selector
+## Duo trust-button selector — VERIFIED 2026-09-09
 
-The census of `#trust-browser-button` and the two text candidates returned
-**0 matches** — but that is a flaw in the discovery script, not evidence about
-the page. The census ran on a fixed 6-second timer, before the push was
-approved, so the "Is this your device?" prompt had not rendered yet. The
-screenshot taken afterwards clearly shows it.
+Initially unconfirmed: the discovery census ran on a fixed 6-second timer,
+before the push was approved, so the "Is this your device?" prompt had not
+rendered and all three candidates reported zero matches. That was a flaw in the
+script, not evidence about the page.
 
-`cwl.py` polls for these selectors in a loop rather than checking once, so it
-would find the button whenever it appears. `#trust-browser-button` remains the
-working hypothesis and is unverified. It can only be re-captured once the
-30-day trust window lapses (2026-10-09) — `discover_canvas.py` has since been
-fixed to census the trust button *after* approval.
+Confirmed working by a full end-to-end login via `_dev/diagnose_login.py`:
 
-If the module ever sends a push on every login instead of once a month, this
-selector is the first thing to check.
+```
+[  14.9s] flow reports: Push sent — approve it on your phone.
+[  21.6s] flow reports: Approved. Remembering this device.
+[  22.9s] SUCCESS — 12 cookies captured
+```
+
+The second message is only emitted after `_any_visible` matches one of
+`DUO_TRUST_SELECTORS` and the click succeeds, so `#trust-browser-button` (or
+its text fallback) resolves on the live Duo Universal Prompt. Device trust is
+established; the next login inside 30 days should skip the push entirely.
+
+## Measured timings for a cold login
+
+From the same run, on a warm machine:
+
+| Stage | Elapsed |
+|---|---|
+| local sign-in page served | 0.0s |
+| (human types password) | 11.1s |
+| headless Chromium launched, CWL submitted, Duo reached | 14.9s |
+| (human approves push) | 21.6s |
+| browser closed, session saved | 22.9s |
+
+The browser itself accounted for 10.5s of that. Roughly 3.5s is Chromium
+startup, which is unavoidable and is why the session probe short-circuit
+matters: a valid stored session answers in ~100ms with no browser at all.
