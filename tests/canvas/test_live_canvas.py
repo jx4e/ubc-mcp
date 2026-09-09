@@ -94,3 +94,117 @@ async def test_real_courses_and_whats_due():
                   file=sys.stderr, flush=True)
     finally:
         await client.aclose()
+
+
+@pytest.mark.live
+async def test_real_assignment_grade_announcement_and_module_shapes():
+    """`test_real_courses_and_whats_due` only ever asserts against `courses`
+    — `assignment`, `course_grade`, `announcement`, and `module` never meet
+    real Canvas there. This is also the only test that exercises
+    `announcements`, which is the one call that proves `context_codes[]`
+    actually serialises acceptably to Canvas (a rejected param would have
+    raised out of `paginate` before we get anywhere near the assertions
+    below).
+
+    Same principle as the other live test: assert against the RAW object,
+    not the shaped one, since the shaped output can never fail regardless of
+    what Canvas actually returns.
+    """
+    client = await _client()
+    try:
+        raw_courses = await tools.courses(client, full=True)
+        if not raw_courses:
+            pytest.skip("account has no active courses to check shapes against")
+        course_id = raw_courses[0]["id"]
+        course_code = raw_courses[0].get("course_code")
+
+        # -- assignments --------------------------------------------------
+        raw_assignments = await tools.assignments(client, course_id, full=True)
+        print(f"\n{len(raw_assignments)} assignments in {course_code}",
+              file=sys.stderr, flush=True)
+        if not raw_assignments:
+            print("  (no assignments to check field shapes against)",
+                  file=sys.stderr, flush=True)
+        for raw in raw_assignments:
+            missing = {"name", "due_at", "points_possible", "html_url"} - raw.keys()
+            assert not missing, (
+                f"Canvas's real assignment object is missing {sorted(missing)}, "
+                "which shape.assignment assumes exists — run "
+                "_dev/capture_canvas.py and correct shape.py"
+            )
+            # include[]=submission is what makes `submitted` meaningful in
+            # shape.assignment / whats_due. If Canvas silently stopped
+            # honouring it, every assignment would read as unsubmitted —
+            # which is exactly the failure whats_due exists to prevent — so
+            # this must fail loudly rather than pass on a technicality.
+            assert "submission" in raw, (
+                "Canvas did not populate `submission` on a real assignment "
+                "even with include[]=submission requested. shape.assignment "
+                "and ubc_canvas_whats_due both assume it is present to "
+                "determine whether work has been submitted; without it "
+                "they would silently treat already-submitted work as due — "
+                "run _dev/capture_canvas.py and correct shape.py or the "
+                "include[] parameter."
+            )
+
+        # -- grades ---------------------------------------------------------
+        raw_grades = await tools.grades(client, course_id, full=True)
+        print(f"{len(raw_grades)} enrollments in {course_code}",
+              file=sys.stderr, flush=True)
+        if not raw_grades:
+            print("  (no enrollments to check field shapes against)",
+                  file=sys.stderr, flush=True)
+        for raw in raw_grades:
+            assert "grades" in raw, (
+                "Canvas's real enrollment object has no `grades` sub-object, "
+                "which shape.course_grade assumes exists — run "
+                "_dev/capture_canvas.py and correct shape.py"
+            )
+            assert "current_score" in raw["grades"], (
+                "Canvas's real enrollment `grades` sub-object has no "
+                "`current_score`, which shape.course_grade assumes exists — "
+                "run _dev/capture_canvas.py and correct shape.py"
+            )
+
+        # -- announcements ----------------------------------------------
+        # Reaching this line at all is the proof that context_codes[]
+        # serialises acceptably to Canvas: a rejected query param raises out
+        # of client.paginate before any of these assertions run.
+        raw_announcements = await tools.announcements(client, course_id, full=True)
+        print(f"{len(raw_announcements)} announcements in {course_code}",
+              file=sys.stderr, flush=True)
+        if not raw_announcements:
+            print("  (course genuinely has no announcements to check "
+                  "field shapes against)", file=sys.stderr, flush=True)
+        for raw in raw_announcements:
+            missing = {"title", "posted_at", "context_code"} - raw.keys()
+            assert not missing, (
+                f"Canvas's real announcement object is missing {sorted(missing)}, "
+                "which shape.announcement assumes exists — run "
+                "_dev/capture_canvas.py and correct shape.py"
+            )
+
+        # -- modules --------------------------------------------------------
+        raw_modules = await tools.modules(client, course_id, full=True)
+        print(f"{len(raw_modules)} modules in {course_code}",
+              file=sys.stderr, flush=True)
+        if not raw_modules:
+            print("  (no modules to check field shapes against)",
+                  file=sys.stderr, flush=True)
+        for raw in raw_modules:
+            assert "name" in raw, (
+                "Canvas's real module object has no `name`, which "
+                "shape.module assumes exists — run _dev/capture_canvas.py "
+                "and correct shape.py"
+            )
+            items = raw.get("items")
+            if items:
+                for item in items:
+                    missing = {"title", "type"} - item.keys()
+                    assert not missing, (
+                        f"Canvas's real module item is missing {sorted(missing)}, "
+                        "which shape.module assumes exists — run "
+                        "_dev/capture_canvas.py and correct shape.py"
+                    )
+    finally:
+        await client.aclose()
