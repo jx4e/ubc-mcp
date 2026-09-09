@@ -6,6 +6,7 @@ against a fake with no network and no MCP client in the loop.
 """
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from . import shape
@@ -71,3 +72,33 @@ async def grades(client, course_id: int | None = None, *, full: bool = False) ->
                 row = {**row, "course": codes.get(course_row["id"])}
             out.append(row)
     return out
+
+
+async def announcements(
+    client, course_id: int | None = None, *, since_days: int = 14, full: bool = False
+) -> list[dict]:
+    """Recent announcements. Canvas addresses these by context code rather than
+    by course path, and rejects the call with no codes at all — so an account
+    with no active courses returns early rather than asking."""
+    if course_id is not None:
+        codes = [f"course_{course_id}"]
+    else:
+        listing = await courses(client)
+        codes = [f"course_{c['id']}" for c in listing]
+        if not codes:
+            return []
+
+    start = (datetime.now(UTC) - timedelta(days=since_days)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    raw = await client.paginate(
+        "/api/v1/announcements", **{"context_codes[]": codes, "start_date": start}
+    )
+    return [shape.apply(shape.announcement, item, full=full) for item in raw]
+
+
+async def modules(client, course_id: int, *, full: bool = False) -> list[dict]:
+    raw = await client.paginate(
+        f"/api/v1/courses/{course_id}/modules", **{"include[]": "items"}
+    )
+    return [shape.apply(shape.module, item, full=full) for item in raw]
