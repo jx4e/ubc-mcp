@@ -102,3 +102,59 @@ async def modules(client, course_id: int, *, full: bool = False) -> list[dict]:
         f"/api/v1/courses/{course_id}/modules", **{"include[]": "items"}
     )
     return [shape.apply(shape.module, item, full=full) for item in raw]
+
+
+def _due_within(due_at: str | None, *, days: int) -> bool:
+    """True when a due date is in the future and inside the window.
+
+    Canvas returns ISO-8601 with a trailing Z, which `fromisoformat` accepts
+    only from Python 3.11 onward; this project requires 3.12.
+    """
+    if not due_at:
+        return False
+    try:
+        due = datetime.fromisoformat(due_at.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    now = datetime.now(UTC)
+    return now <= due <= now + timedelta(days=days)
+
+
+async def whats_due(client, *, days: int = 14, full: bool = False) -> list[dict]:
+    """Unsubmitted work due in the next `days`, across every active course.
+
+    Exists because this is the question worth asking most often and costs N+1
+    round-trips otherwise: one call to list courses, then one per course. The
+    fan-out is concurrent and a single failing course is skipped rather than
+    losing the rest.
+    """
+    listing = await courses(client)
+    if not listing:
+        return []
+
+    results = await _gather_capped(
+        [assignments(client, c["id"], full=full) for c in listing]
+    )
+
+    rows: list[dict] = []
+    for course_row, result in zip(listing, results):
+        if isinstance(result, BaseException):
+            continue
+        for item in result:
+            due_at = item.get("due_at")
+            submitted = item.get("submitted")
+            if full:
+                submission = item.get("submission") or {}
+                submitted = bool(submission.get("submitted_at"))
+            if submitted or not _due_within(due_at, days=days):
+                continue
+            rows.append({
+                "course": course_row["course_code"],
+                "assignment": item.get("name"),
+                "due_at": due_at,
+                "points_possible": item.get("points_possible"),
+                "url": item.get("url") or item.get("html_url"),
+            })
+
+    rows.sort(key=lambda row: row["due_at"])
+    return rows
