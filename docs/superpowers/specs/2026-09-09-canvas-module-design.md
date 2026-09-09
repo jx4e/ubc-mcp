@@ -115,6 +115,8 @@ All are read-only and all accept `full: bool = False`.
 | `ubc_canvas_modules(course_id)` | `/courses/{id}/modules?include[]=items` | `name`, `state`, and each item's `title` and `type` |
 | `ubc_canvas_whats_due(days=14)` | fan-out over active courses | `course`, `assignment`, `due_at`, `submitted`, sorted by `due_at` |
 
+`announcements` and `grades` both accept `course_id=None`, which means every active course: they resolve the course list first, then query. `announcements` needs one `context_codes[]` entry per course, so this is a single request either way; `grades` is one request per course, fanned out like `whats_due`.
+
 `whats_due` exists because the question it answers is the most common one and
 costs N+1 round-trips otherwise. It fans out with `asyncio.gather` over active
 courses at a concurrency cap of 8, keeps unsubmitted work due within `days`, and
@@ -131,6 +133,8 @@ Reuses the auth module's hierarchy rather than inventing a parallel one:
 - `SessionExpired` — 401 from Canvas; triggers one re-authentication and retry
 - `ServiceUnreachable` — network failure or non-2xx from Canvas, carrying status
 - `UbcAuthError` subclasses propagate from `ensure_session` unchanged
+
+This also closes a deferred finding from the auth module's whole-branch review: `SessionExpired` was declared in `errors.py` and never raised by anything. This module is its first real caller.
 
 A tool that cannot answer returns a sentence saying why, never a stack trace.
 
