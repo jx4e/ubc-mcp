@@ -139,3 +139,28 @@ From the same run, on a warm machine:
 The browser itself accounted for 10.5s of that. Roughly 3.5s is Chromium
 startup, which is unavoidable and is why the session probe short-circuit
 matters: a valid stored session answers in ~100ms with no browser at all.
+
+## Canvas API access tokens — NOT available (checked 2026-09-09)
+
+`canvas.ubc.ca/profile/settings` shows "+ New Access Token" **disabled**, with:
+
+> Your Canvas administrators have chosen to limit your ability to generate your
+> own access token. Please reach out to your Canvas administrators to have them
+> generate an access token on your behalf.
+
+This resolves the spec's deferred open question. A token-based Canvas module is
+not available to an ordinary student, so the CWL session is the only route in —
+the auth module is required for Canvas, not merely convenient.
+
+**The useful consequence:** the Canvas REST API accepts the CWL session cookie
+directly. Discovery confirmed `/api/v1/users/self`, `/api/v1/users/self/profile`
+and `/api/v1/courses` all return `200 application/json` with the session, and
+`401 application/json` without it. So the Canvas module should be
+
+    ensure_session() -> Session.cookies() -> httpx -> /api/v1/... -> JSON
+
+and never scrape HTML. No browser is needed after login.
+
+Caveat for anything beyond reads: Canvas requires the `_csrf_token` cookie
+echoed as an `X-CSRF-Token` header for non-GET requests. Read-only access needs
+only GETs, so this does not arise yet — and the project is read-only by design.
