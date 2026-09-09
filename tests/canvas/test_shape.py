@@ -148,5 +148,5 @@ def test_module_tolerates_missing_items():
 
 def test_apply_returns_the_untouched_object_when_full():
     raw = {"id": 1, "name": "N", "course_code": "C", "uuid": "kept-when-full"}
-    assert shape.apply(shape.course, raw, full=True) == raw
+    assert shape.apply(shape.course, raw, full=True) is raw
     assert "uuid" not in shape.apply(shape.course, raw, full=False)
