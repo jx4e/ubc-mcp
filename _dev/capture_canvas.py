@@ -7,7 +7,12 @@ module uses, strips anything identifying, and writes to
 _dev/fixtures/canvas/. Compare these against the documentation-derived
 fixtures in tests/canvas/ and correct shape.py wherever they disagree.
 
-Never writes cookies, tokens, names, emails or free-text bodies.
+Never writes cookies, tokens, names, emails or free-text bodies. Sanitising
+happens two ways: known-identifying keys are blanked outright (REDACT_KEYS),
+and any string value that is itself a URL carrying a known access-token
+query parameter (`verifier=`, `access_token=`, `session_token=`) has just
+that parameter's value scrubbed — the key and the rest of the URL survive,
+since fixtures exist to verify shape, not to hide which fields are URLs.
 """
 
 import asyncio
@@ -15,6 +20,7 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from ubc_mcp.auth.flow import ensure_session
 from ubc_mcp.auth.login_ui import LocalLoginSurface
@@ -36,20 +42,51 @@ OUT = Path(__file__).parent / "fixtures" / "canvas"
 # `description` (an HTML instructions body, same category as `message`/
 # `body`), the `display_name`/`avatar_image_url`/`pronouns` trio Canvas puts
 # on nested `author` objects (e.g. an announcement's poster) instead of
-# `name`/`avatar_url`, an enrollment's `invitation_email`, and an
-# assignment's `secure_params` (a signed JWT for LTI launches — a token in
-# every sense that matters here). These are added defensively since this
+# `name`/`avatar_url`, an enrollment's `invitation_email`, an assignment's
+# `secure_params` (a signed JWT for LTI launches — a token in every sense
+# that matters here), and `calendar`/`ics` — a Course object's calendar feed
+# URL, which is unauthenticated: anyone holding it can read the course
+# calendar with no session at all. These are added defensively since this
 # script has never been run against a real tenant to confirm what actually
 # comes back.
 REDACT_KEYS = {
     "access_token", "avatar_image_url", "avatar_url", "bio", "body",
-    "computed_current_score", "computed_final_score", "description",
-    "display_name", "email", "html_url", "integration_id",
-    "invitation_email", "last_login", "locale", "login_id", "message",
-    "name", "primary_email", "pronouns", "secure_params", "short_name",
-    "sis_course_id", "sis_user_id", "sortable_name", "time_zone", "title",
-    "user_name", "uuid",
+    "calendar", "computed_current_score", "computed_final_score",
+    "description", "display_name", "email", "html_url", "ics",
+    "integration_id", "invitation_email", "last_login", "locale",
+    "login_id", "message", "name", "primary_email", "pronouns",
+    "secure_params", "short_name", "sis_course_id", "sis_user_id",
+    "sortable_name", "time_zone", "title", "user_name", "uuid",
 }
+
+# Query parameters that grant unauthenticated access on their own — Canvas
+# file/attachment URLs carry these under ordinary, structural keys like
+# `url`, which REDACT_KEYS cannot blanket-redact without destroying the
+# fixture's shape. These are scrubbed by value instead (see _scrub_url).
+TOKEN_QUERY_PARAMS = {"verifier", "access_token", "session_token"}
+
+
+def _scrub_url(value: str) -> str:
+    """Strip known access-token query parameters from a URL-shaped string.
+
+    Only touches strings that actually parse as a URL with a scheme and one
+    of TOKEN_QUERY_PARAMS present in the query — everything else, including
+    ordinary text and URLs with no such parameter, passes through unchanged.
+    The key and the rest of the URL survive; only the token's value is
+    replaced, so a fixture reader can still see "yes, this is a URL, and it
+    was scrubbed" rather than losing the field entirely.
+    """
+    parts = urlsplit(value)
+    if not parts.scheme or not parts.query:
+        return value
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if not any(k in TOKEN_QUERY_PARAMS for k, _ in query):
+        return value
+    scrubbed = [
+        (k, "<redacted>") if k in TOKEN_QUERY_PARAMS else (k, v)
+        for k, v in query
+    ]
+    return parts._replace(query=urlencode(scrubbed)).geturl()
 
 
 def sanitize(value):
@@ -60,6 +97,8 @@ def sanitize(value):
         }
     if isinstance(value, list):
         return [sanitize(v) for v in value]
+    if isinstance(value, str):
+        return _scrub_url(value)
     return value
 
 
