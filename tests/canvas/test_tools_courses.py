@@ -1,5 +1,6 @@
 import pytest
 
+from ubc_mcp.auth.errors import ServiceUnreachable, SessionExpired
 from ubc_mcp.canvas import tools
 
 
@@ -147,6 +148,49 @@ async def test_assignments_full_returns_untrimmed():
     client = FakeClient({"/api/v1/courses/7/assignments": [raw]})
     got = await tools.assignments(client, 7, full=True)
     assert got == [raw]
+
+
+async def test_grades_raises_when_every_course_fails():
+    """A full outage must surface as an error, not a plausible-looking []."""
+    client = FakeClient({
+        "/api/v1/courses": [
+            {"id": 7, "name": "Systems", "course_code": "CPSC 213", "term": {}},
+            {"id": 8, "name": "Algorithms", "course_code": "CPSC 320", "term": {}}],
+        "/api/v1/courses/7/enrollments": ServiceUnreachable("down"),
+        "/api/v1/courses/8/enrollments": ServiceUnreachable("down"),
+    })
+    with pytest.raises(ServiceUnreachable):
+        await tools.grades(client)
+
+
+async def test_grades_propagates_session_expired_even_with_a_surviving_course():
+    """SessionExpired must reach `with_canvas`'s retry machinery rather than
+    being silently absorbed as a partial failure."""
+    client = FakeClient({
+        "/api/v1/courses": [
+            {"id": 7, "name": "Systems", "course_code": "CPSC 213", "term": {}},
+            {"id": 8, "name": "Algorithms", "course_code": "CPSC 320", "term": {}}],
+        "/api/v1/courses/7/enrollments": SessionExpired("dead"),
+        "/api/v1/courses/8/enrollments": [
+            {"course_id": 8, "grades": {"current_score": 78.0, "current_grade": "B+"}}],
+    })
+    with pytest.raises(SessionExpired):
+        await tools.grades(client)
+
+
+async def test_grades_survives_one_course_failing_with_service_unreachable():
+    """The realistic trigger is rate limiting (Canvas 403 -> ServiceUnreachable),
+    not session expiry; a partial failure there must still return the rest."""
+    client = FakeClient({
+        "/api/v1/courses": [
+            {"id": 7, "name": "Systems", "course_code": "CPSC 213", "term": {}},
+            {"id": 8, "name": "Algorithms", "course_code": "CPSC 320", "term": {}}],
+        "/api/v1/courses/7/enrollments": ServiceUnreachable("down"),
+        "/api/v1/courses/8/enrollments": [
+            {"course_id": 8, "grades": {"current_score": 78.0, "current_grade": "B+"}}],
+    })
+    got = await tools.grades(client)
+    assert [g["course_id"] for g in got] == [8]
 
 
 async def test_grades_full_returns_untrimmed_and_skips_course_name():

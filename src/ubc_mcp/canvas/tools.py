@@ -9,6 +9,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from ..auth.errors import SessionExpired
 from . import shape
 
 FANOUT_LIMIT = 8
@@ -27,6 +28,27 @@ async def _gather_capped(coros: list) -> list:
             return await coro
 
     return await asyncio.gather(*(guarded(c) for c in coros), return_exceptions=True)
+
+
+def _raise_if_fanout_failed(results: list) -> None:
+    """Distinguish a partial failure (fine, filtered by the caller) from a
+    total one (not fine: it must not read as an empty, plausible result).
+
+    A `SessionExpired` is re-raised unconditionally, even alongside a
+    surviving course: `with_canvas`'s one-retry-and-reauthenticate machinery
+    only ever sees exceptions that escape the tool function, so swallowing it
+    here as a mere partial failure would bypass that machinery entirely.
+
+    Otherwise, if every result is an exception, the first is re-raised
+    rather than letting the caller's filter reduce the whole fan-out to `[]`
+    -- for `whats_due` in particular, that would turn a Canvas outage or
+    rate limit into a missed deadline rather than a visible error.
+    """
+    for result in results:
+        if isinstance(result, SessionExpired):
+            raise result
+    if results and all(isinstance(result, BaseException) for result in results):
+        raise results[0]
 
 
 async def courses(client, *, active_only: bool = True, full: bool = False) -> list[dict]:
@@ -62,6 +84,7 @@ async def grades(client, course_id: int | None = None, *, full: bool = False) ->
     results = await _gather_capped(
         [_enrolment_grades(client, c["id"], full) for c in listing]
     )
+    _raise_if_fanout_failed(results)
 
     out: list[dict] = []
     for course_row, result in zip(listing, results):
@@ -139,6 +162,7 @@ async def whats_due(client, *, days: int = 14, full: bool = False) -> list[dict]
     results = await _gather_capped(
         [assignments(client, c["id"], full=full) for c in listing]
     )
+    _raise_if_fanout_failed(results)
 
     rows: list[dict] = []
     for course_row, result in zip(listing, results):
@@ -152,13 +176,16 @@ async def whats_due(client, *, days: int = 14, full: bool = False) -> list[dict]
                 submitted = bool(submission.get("submitted_at"))
             if submitted or not _due_within(due_at, days=days):
                 continue
-            rows.append({
+            row = {
                 "course": course_row["course_code"],
                 "assignment": item.get("name"),
                 "due_at": due_at,
                 "points_possible": item.get("points_possible"),
                 "url": item.get("url") or item.get("html_url"),
-            })
+            }
+            if full:
+                row["raw"] = item
+            rows.append(row)
 
     rows.sort(key=lambda row: row["due_at"])
     return rows

@@ -1,5 +1,8 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
+from ubc_mcp.auth.errors import ServiceUnreachable, SessionExpired
 from ubc_mcp.canvas import tools
 
 
@@ -101,6 +104,44 @@ async def test_whats_due_returns_empty_with_no_courses():
     assert await tools.whats_due(FakeClient({"/api/v1/courses": []})) == []
 
 
+async def test_whats_due_raises_when_every_course_fails():
+    """A full outage -- the realistic trigger being Canvas rate-limiting
+    every one of up to 8 concurrent requests -- must surface as an error,
+    not a plausible-looking empty list that reads as 'nothing is due'."""
+    pages = {"/api/v1/courses": [
+        {"id": 7, "name": "S", "course_code": "CPSC 213", "term": {}},
+        {"id": 8, "name": "A", "course_code": "CPSC 320", "term": {}}],
+        "/api/v1/courses/7/assignments": ServiceUnreachable("down"),
+        "/api/v1/courses/8/assignments": ServiceUnreachable("down"),
+    }
+    with pytest.raises(ServiceUnreachable):
+        await tools.whats_due(FakeClient(pages))
+
+
+async def test_whats_due_propagates_session_expired_even_with_a_surviving_course():
+    """SessionExpired must reach `with_canvas`'s retry machinery rather than
+    being silently absorbed as a partial failure."""
+    pages = {"/api/v1/courses": [
+        {"id": 7, "name": "S", "course_code": "CPSC 213", "term": {}},
+        {"id": 8, "name": "A", "course_code": "CPSC 320", "term": {}}],
+        "/api/v1/courses/7/assignments": SessionExpired("dead"),
+        "/api/v1/courses/8/assignments": [_assignment("Survivor", 3)],
+    }
+    with pytest.raises(SessionExpired):
+        await tools.whats_due(FakeClient(pages))
+
+
+async def test_whats_due_survives_one_course_failing_with_service_unreachable():
+    pages = {"/api/v1/courses": [
+        {"id": 7, "name": "S", "course_code": "CPSC 213", "term": {}},
+        {"id": 8, "name": "A", "course_code": "CPSC 320", "term": {}}],
+        "/api/v1/courses/7/assignments": ServiceUnreachable("down"),
+        "/api/v1/courses/8/assignments": [_assignment("Survivor", 3)],
+    }
+    got = await tools.whats_due(FakeClient(pages))
+    assert [row["assignment"] for row in got] == ["Survivor"]
+
+
 async def test_whats_due_full_excludes_submitted_work_from_raw_objects():
     """full=True items are raw Canvas objects with no `submitted` key, so
     submission state must be re-derived from the raw `submission` sub-object.
@@ -116,6 +157,21 @@ async def test_whats_due_full_excludes_submitted_work_from_raw_objects():
     got = await tools.whats_due(client, full=True)
     assert [row["assignment"] for row in got] == ["Still due"]
     assert got[0]["url"] == "https://canvas.ubc.ca/Still due"
+
+
+async def test_whats_due_full_rows_carry_the_raw_assignment_and_trimmed_rows_do_not():
+    """full=True must be observable, not a no-op that re-derives the same
+    five keys: prove it via a field (`description`) the digest always
+    drops, present only when `full=True`."""
+    raw = _assignment("Still due", 4)
+    raw["description"] = "<p>lots of html</p>"
+    client = _client(c7=[raw], c8=[])
+
+    got_full = await tools.whats_due(client, full=True)
+    assert got_full[0]["raw"]["description"] == "<p>lots of html</p>"
+
+    got_trimmed = await tools.whats_due(client)
+    assert "raw" not in got_trimmed[0]
 
 
 async def test_whats_due_drops_an_assignment_with_a_non_string_due_date():
