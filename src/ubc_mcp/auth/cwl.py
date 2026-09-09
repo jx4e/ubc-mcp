@@ -15,13 +15,14 @@ from .targets import ServiceTarget
 
 Reporter = Callable[[str], Awaitable[None]]
 
-# Confirm these against _dev/FINDINGS.md before trusting them.
-USERNAME_SELECTORS = "input[name='username'], input#username, input[type='text']"
-PASSWORD_SELECTORS = "input[name='password'], input#password, input[type='password']"
-SUBMIT_SELECTORS = (
-    "button[type='submit'], input[type='submit'], "
-    "button[name='_eventId_proceed'], #cwl-login-button"
-)
+# Verified against the live CWL page 2026-09-09 — see _dev/FINDINGS.md.
+# Single selectors, not comma lists: Playwright's fill/click take the FIRST
+# DOM match from a list, so a list is only ever as safe as its ordering. The
+# real fields are Shibboleth's j_username/j_password, which is why the old
+# `input[name='username']` candidate matched nothing at all.
+USERNAME_SELECTORS = "input#username"
+PASSWORD_SELECTORS = "input#password"
+SUBMIT_SELECTORS = "button[name='_eventId_proceed']"
 DUO_TRUST_SELECTORS = ["#trust-browser-button", "button:has-text('Yes, this is my device')"]
 DUO_CODE_SELECTORS = [".verification-code", "[data-testid='verification-code']"]
 
@@ -82,12 +83,12 @@ async def perform_cwl_login(
             break
         await sleep(poll_interval)
     else:
-        # PageLike.is_visible is not guaranteed to give a comma-joined
-        # selector list the CSS "OR" semantics a real Playwright page would
-        # (see PageLike above); check each alternative individually, the
-        # same way _any_visible does for the Duo selector lists.
-        password_alternatives = [s.strip() for s in PASSWORD_SELECTORS.split(",")]
-        if await _any_visible(page, password_alternatives) is not None:
+        # The password field still on screen means CWL refused us, rather
+        # than a redirect merely being slow. Safe as a single selector now
+        # that discovery pinned the real field; when this was a comma list it
+        # needed splitting, because fill/click/is_visible all take the first
+        # DOM match rather than any-of.
+        if await page.is_visible(PASSWORD_SELECTORS):
             raise CredentialsRejected(
                 "CWL rejected that username or password."
             )

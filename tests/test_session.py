@@ -51,24 +51,39 @@ def test_leading_dot_domains_are_normalised():
     assert s.cookies().get("x", domain="canvas.ubc.ca", path="/") == "a"
 
 
-def test_duo_trust_expiry_is_the_latest_future_duo_cookie():
-    soon = (datetime.now(UTC) + timedelta(days=3)).timestamp()
-    later = (datetime.now(UTC) + timedelta(days=30)).timestamp()
+def test_duo_trust_expiry_reads_the_browsertrust_cookie():
+    """Duo sets several long-lived cookies beside the device-trust one; the
+    trust window is browsertrust's, not the longest of them. Real values from
+    _dev/FINDINGS.md: browsertrust ~30 days, trc/hac ~13 months."""
+    trust = (datetime.now(UTC) + timedelta(days=30)).timestamp()
+    much_longer = (datetime.now(UTC) + timedelta(days=400)).timestamp()
     s = _session([
-        _cookie("a", "api-x.duosecurity.com", expires=soon),
-        _cookie("b", "api-x.duosecurity.com", expires=later),
-        _cookie("c", "canvas.ubc.ca", expires=later + 99999),
+        _cookie("browsertrust|DUOXN76|DAOEJJ", "api-x.duosecurity.com", expires=trust),
+        _cookie("trc|DUOXN76|DAOEJJ", "api-x.duosecurity.com", expires=much_longer),
+        _cookie("hac|DUOXN76|DAOEJJ", "api-x.duosecurity.com", expires=much_longer),
+        _cookie("lam|DIWMG2|DUOXN76", "api-x.duosecurity.com", expires=much_longer),
     ])
     got = s.duo_trust_expires_at()
     assert got is not None
-    assert abs(got.timestamp() - later) < 1
+    assert abs(got.timestamp() - trust) < 1, "took a non-trust cookie's expiry"
+
+
+def test_duo_trust_expiry_is_none_when_only_other_duo_cookies_are_present():
+    """Duo cookies without a browsertrust means trust was never established —
+    the next sign-in will send a push, however long the others live."""
+    much_longer = (datetime.now(UTC) + timedelta(days=400)).timestamp()
+    s = _session([
+        _cookie("trc|DUOXN76|DAOEJJ", "api-x.duosecurity.com", expires=much_longer),
+        _cookie("auth-sid-c", "api-x.duosecurity.com", expires=-1),
+    ])
+    assert s.duo_trust_expires_at() is None
 
 
 def test_duo_trust_expiry_ignores_expired_and_session_cookies():
     past = (datetime.now(UTC) - timedelta(days=1)).timestamp()
     s = _session([
-        _cookie("a", "api-x.duosecurity.com", expires=past),
-        _cookie("b", "api-x.duosecurity.com", expires=-1),
+        _cookie("browsertrust|A|B", "api-x.duosecurity.com", expires=past),
+        _cookie("browsertrust|C|D", "api-x.duosecurity.com", expires=-1),
     ])
     assert s.duo_trust_expires_at() is None
 

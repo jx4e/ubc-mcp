@@ -9,6 +9,9 @@ import httpx
 
 from .targets import DUO_HOST, host_matches
 
+# Duo sets several long-lived cookies; only this one carries device trust.
+DUO_TRUST_COOKIE_PREFIX = "browsertrust"
+
 
 @dataclass(frozen=True)
 class Session:
@@ -31,19 +34,21 @@ class Session:
         return jar
 
     def duo_trust_expires_at(self) -> datetime | None:
-        """When the Duo device-trust window lapses, or None if no unexpired
-        Duo cookie is present.
+        """When the Duo device-trust window lapses, or None if it is not set.
 
-        Takes the latest future expiry across all duosecurity.com cookies
-        rather than matching a cookie name: Duo's trust cookie name is an
-        implementation detail that has changed between prompt versions, and
-        the latest expiry is what actually governs whether a push is skipped.
+        Matches the `browsertrust` cookie by name prefix. An earlier version
+        took the latest expiry across every duosecurity.com cookie, reasoning
+        that the name was an unstable implementation detail. Discovery proved
+        that wrong: Duo also sets `trc`/`hac` (~13 months) and `lam`
+        (~12 months) alongside `browsertrust` (30 days), so the maximum
+        reported a year of trust when a push was a month away.
         """
         now = datetime.now(UTC).timestamp()
         expiries = [
             c["expires"]
             for c in self.storage_state.get("cookies", [])
             if host_matches(c["domain"].lstrip(".").lower(), DUO_HOST)
+            and c["name"].lower().startswith(DUO_TRUST_COOKIE_PREFIX)
             and c.get("expires", -1) > now
         ]
         if not expiries:

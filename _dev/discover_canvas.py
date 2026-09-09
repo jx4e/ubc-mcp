@@ -191,8 +191,32 @@ async def main() -> None:
         findings["duo_host_seen"] = DUO_HOST in page.url
 
         if DUO_HOST in page.url:
-            print("\n6. On Duo. Census of trust-button candidates:")
-            findings["selectors"]["duo_trust"] = await selector_census(page, "duo_trust")
+            print("\n6. On Duo. Waiting for the trust prompt to render...")
+            print("   (an earlier version censused on a fixed timer and caught")
+            print("    nothing, because the prompt only appears after you approve)")
+            trust_seen = False
+            deadline = asyncio.get_event_loop().time() + 180
+            while asyncio.get_event_loop().time() < deadline:
+                if "canvas.ubc.ca" in page.url and IDP_HOST not in page.url:
+                    print("   Went straight through — no trust prompt shown.")
+                    break
+                for sel in CANDIDATES["duo_trust"]:
+                    try:
+                        if await page.locator(sel).count():
+                            trust_seen = True
+                            break
+                    except Exception:
+                        pass
+                if trust_seen:
+                    break
+                await asyncio.sleep(1)
+            if trust_seen:
+                await capture(page, "04b_duo_trust_prompt", log)
+                print("   Trust prompt is up. Census:")
+                findings["selectors"]["duo_trust"] = await selector_census(page, "duo_trust")
+                print("   Now click it in the browser window.")
+            else:
+                findings["selectors"]["duo_trust"] = []
         else:
             print("\n6. Never hit Duo — trust cookie may already be valid, or the")
             print("   prompt is an iframe rather than a redirect. Check 04_*.html.")
