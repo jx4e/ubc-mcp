@@ -50,6 +50,19 @@ async def test_announcements_sends_a_start_date_from_since_days():
     assert abs((sent - expected).total_seconds()) < 120
 
 
+async def test_announcements_sends_an_end_date_after_start_date():
+    """Canvas's documented default end_date is start_date + 28 days; for a
+    60-day window that ends 32 days in the past, silently dropping the
+    newest announcements. end_date must always be sent explicitly."""
+    client = FakeClient({"/api/v1/announcements": []})
+    await tools.announcements(client, 7, since_days=60)
+    _, params = client.calls[0]
+    assert "end_date" in params
+    start = datetime.fromisoformat(params["start_date"].replace("Z", "+00:00"))
+    end = datetime.fromisoformat(params["end_date"].replace("Z", "+00:00"))
+    assert end > start
+
+
 async def test_announcements_returns_nothing_when_there_are_no_courses():
     """No courses means no context codes; Canvas rejects the call without
     them, so do not make it."""

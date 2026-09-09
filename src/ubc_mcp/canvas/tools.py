@@ -88,11 +88,15 @@ async def announcements(
         if not codes:
             return []
 
-    start = (datetime.now(UTC) - timedelta(days=since_days)).strftime(
-        "%Y-%m-%dT%H:%M:%SZ"
-    )
+    now = datetime.now(UTC)
+    start = (now - timedelta(days=since_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Canvas's documented default is end_date = start_date + 28 days, which
+    # for a since_days beyond that would end up in the past and silently
+    # drop the newest announcements. Always send an explicit end_date.
+    end = (now + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     raw = await client.paginate(
-        "/api/v1/announcements", **{"context_codes[]": codes, "start_date": start}
+        "/api/v1/announcements",
+        **{"context_codes[]": codes, "start_date": start, "end_date": end},
     )
     return [shape.apply(shape.announcement, item, full=full) for item in raw]
 
