@@ -57,7 +57,7 @@ async def grades(client, course_id: int | None = None, *, full: bool = False) ->
         return await _enrolment_grades(client, course_id, full)
 
     listing = await courses(client)
-    names = {c["id"]: c["course_code"] for c in listing}
+    codes = {c["id"]: c["course_code"] for c in listing}
     results = await _gather_capped(
         [_enrolment_grades(client, c["id"], full) for c in listing]
     )
@@ -68,6 +68,6 @@ async def grades(client, course_id: int | None = None, *, full: bool = False) ->
             continue
         for row in result:
             if not full:
-                row = {**row, "course": names.get(course_row["id"])}
+                row = {**row, "course": codes.get(course_row["id"])}
             out.append(row)
     return out
