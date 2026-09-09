@@ -1,11 +1,25 @@
+from datetime import UTC, datetime
+
 import pytest
 
 from ubc_mcp.auth.errors import DuoNotApproved, SessionExpired
+from ubc_mcp.auth.session import Session
+from ubc_mcp.auth.stores import FileSessionStore
+from ubc_mcp.auth.targets import get_target
 from ubc_mcp.server import with_canvas
 
 
 class FakeCtx:
     pass
+
+
+def _session(user_id="jake", service="canvas"):
+    return Session(
+        user_id=user_id,
+        service=service,
+        storage_state={"cookies": [], "origins": []},
+        created_at=datetime.now(UTC),
+    )
 
 
 class FakeCanvasClient:
@@ -35,13 +49,14 @@ async def _async(value):
     return value
 
 
-async def test_with_canvas_runs_the_callable_and_returns_its_value(monkeypatch):
+async def test_with_canvas_runs_the_callable_and_returns_its_value(monkeypatch, tmp_path):
     calls = {"sessions": 0}
 
     async def fake_ensure(*a, **k):
         calls["sessions"] += 1
         return object()
 
+    monkeypatch.setattr("ubc_mcp.server._default_sessions", lambda: FileSessionStore(tmp_path))
     monkeypatch.setattr("ubc_mcp.server.ensure_session", fake_ensure)
     monkeypatch.setattr("ubc_mcp.server.CanvasClient", FakeCanvasClient)
 
@@ -59,12 +74,32 @@ async def test_with_canvas_runs_the_callable_and_returns_its_value(monkeypatch):
     assert FakeCanvasClient.instances[0].closed is True
 
 
-async def test_with_canvas_reauthenticates_once_when_the_session_is_dead(monkeypatch):
-    """A session can pass its probe and still 401 moments later."""
-    calls = {"sessions": 0, "runs": 0}
+async def test_with_canvas_reauthenticates_once_when_the_session_is_dead(monkeypatch, tmp_path):
+    """A session can pass its probe and still 401 moments later.
 
-    async def fake_ensure(*a, **k):
+    `with_canvas`'s docstring promises the dead session is deleted from the
+    store before the retry, so the retry cannot re-probe the same dead one.
+    This runs against a real (sandboxed) FileSessionStore, pre-populated
+    with a session, so that promise is actually checked rather than assumed.
+    """
+    store = FileSessionStore(tmp_path)
+    user_id = "jake"
+    target = get_target("canvas")
+    store.save(_session(user_id, target.name))
+    assert store.load(user_id, target.name) is not None
+
+    monkeypatch.setattr("ubc_mcp.server._default_sessions", lambda: store)
+
+    calls = {"sessions": 0, "runs": 0}
+    seen_at_second_ensure = {}
+
+    async def fake_ensure(uid, tgt, **k):
         calls["sessions"] += 1
+        if calls["sessions"] == 2:
+            # The delete must already have happened by the time the retry
+            # asks for a fresh session -- otherwise it would re-probe the
+            # same dead session that just failed.
+            seen_at_second_ensure["session"] = store.load(uid, tgt.name)
         return object()
 
     monkeypatch.setattr("ubc_mcp.server.ensure_session", fake_ensure)
@@ -76,19 +111,21 @@ async def test_with_canvas_reauthenticates_once_when_the_session_is_dead(monkeyp
             raise SessionExpired("dead")
         return "second try"
 
-    assert await with_canvas(FakeCtx(), fn) == "second try"
+    assert await with_canvas(FakeCtx(), fn, user_id=user_id) == "second try"
     assert calls["sessions"] == 2
     assert calls["runs"] == 2
     assert len(FakeCanvasClient.instances) == 2
     assert all(c.closed for c in FakeCanvasClient.instances)
+    assert seen_at_second_ensure["session"] is None
 
 
-async def test_with_canvas_gives_up_after_one_retry(monkeypatch):
+async def test_with_canvas_gives_up_after_one_retry(monkeypatch, tmp_path):
     calls = {"runs": 0}
 
     async def fake_ensure(*a, **k):
         return object()
 
+    monkeypatch.setattr("ubc_mcp.server._default_sessions", lambda: FileSessionStore(tmp_path))
     monkeypatch.setattr("ubc_mcp.server.ensure_session", fake_ensure)
     monkeypatch.setattr("ubc_mcp.server.CanvasClient", FakeCanvasClient)
 
@@ -103,7 +140,7 @@ async def test_with_canvas_gives_up_after_one_retry(monkeypatch):
     assert all(c.closed for c in FakeCanvasClient.instances)
 
 
-async def test_with_canvas_does_not_retry_other_auth_errors(monkeypatch):
+async def test_with_canvas_does_not_retry_other_auth_errors(monkeypatch, tmp_path):
     """A refused Duo push is not something a second attempt fixes."""
     calls = {"runs": 0}
 
@@ -111,6 +148,7 @@ async def test_with_canvas_does_not_retry_other_auth_errors(monkeypatch):
         calls["runs"] += 1
         raise DuoNotApproved("not approved")
 
+    monkeypatch.setattr("ubc_mcp.server._default_sessions", lambda: FileSessionStore(tmp_path))
     monkeypatch.setattr("ubc_mcp.server.ensure_session", fake_ensure)
     with pytest.raises(DuoNotApproved):
         await with_canvas(FakeCtx(), lambda client: _async("x"))
