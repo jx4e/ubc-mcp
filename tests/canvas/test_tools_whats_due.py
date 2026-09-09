@@ -99,3 +99,32 @@ async def test_whats_due_survives_one_course_failing():
 
 async def test_whats_due_returns_empty_with_no_courses():
     assert await tools.whats_due(FakeClient({"/api/v1/courses": []})) == []
+
+
+async def test_whats_due_full_excludes_submitted_work_from_raw_objects():
+    """full=True items are raw Canvas objects with no `submitted` key, so
+    submission state must be re-derived from the raw `submission` sub-object.
+    If that re-derivation regressed, this tool would list work already
+    handed in -- exactly the failure it exists to prevent."""
+    client = _client(
+        c7=[
+            _assignment("Done already", 3, submitted=True),
+            _assignment("Still due", 4),
+        ],
+        c8=[],
+    )
+    got = await tools.whats_due(client, full=True)
+    assert [row["assignment"] for row in got] == ["Still due"]
+    assert got[0]["url"] == "https://canvas.ubc.ca/Still due"
+
+
+async def test_whats_due_drops_an_assignment_with_a_non_string_due_date():
+    """A malformed due_at (e.g. an int from a proxied/broken response) must
+    drop that one row, not crash the whole digest."""
+    client = _client(
+        c7=[_assignment("Bad date", 3), _assignment("Soon", 2)],
+        c8=[],
+    )
+    client._pages["/api/v1/courses/7/assignments"][0]["due_at"] = 12345
+    got = await tools.whats_due(client)
+    assert [row["assignment"] for row in got] == ["Soon"]

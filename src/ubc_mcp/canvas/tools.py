@@ -114,7 +114,7 @@ def _due_within(due_at: str | None, *, days: int) -> bool:
         return False
     try:
         due = datetime.fromisoformat(due_at.replace("Z", "+00:00"))
-    except ValueError:
+    except (ValueError, TypeError, AttributeError):
         return False
     now = datetime.now(UTC)
     return now <= due <= now + timedelta(days=days)
