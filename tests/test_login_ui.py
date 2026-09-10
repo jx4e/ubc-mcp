@@ -31,13 +31,15 @@ async def test_page_renders_password_field_when_needed():
         await handle.aclose()
 
 
-async def test_page_omits_password_field_when_not_needed():
+async def test_page_hides_the_form_when_password_not_needed():
+    """The form stays in the page so a later reprompt() can show it; only
+    its visibility on first paint depends on need_password."""
     surface = LocalLoginSurface()
     handle = await surface.open(need_password=False)
     try:
         async with httpx.AsyncClient() as client:
             body = (await client.get(handle.url)).text
-        assert 'type="password"' not in body
+        assert '<form id="f" hidden>' in body
     finally:
         await handle.aclose()
 
@@ -214,5 +216,38 @@ async def test_initial_message_is_html_escaped():
             body = (await client.get(handle.url)).text
         assert "<script>alert(1)</script>" not in body
         assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
+    finally:
+        await handle.aclose()
+
+
+async def test_reprompt_rearms_the_form_for_a_second_submission():
+    """A rejected password must be re-asked on the same page, not on a
+    fresh link: after reprompt() the status says a password is needed
+    again, carries the reason, and a second POST resolves a new waiter."""
+    surface = LocalLoginSurface()
+    handle = await surface.open(need_password=True)
+    try:
+        async with httpx.AsyncClient() as client:
+            waiter = asyncio.create_task(handle.await_credentials())
+            await client.post(
+                handle.url + "/credentials",
+                data={"username": "jakeg", "password": "wrong"},
+            )
+            assert await asyncio.wait_for(waiter, timeout=2) == Credentials("jakeg", "wrong")
+
+            handle.reprompt("CWL rejected that username or password. Try again.")
+
+            status = (await client.get(handle.url + "/status")).json()
+            assert status["need_password"] is True
+            assert status["state"] == "pending"
+            assert status["message"] == "CWL rejected that username or password. Try again."
+
+            waiter = asyncio.create_task(handle.await_credentials())
+            r = await client.post(
+                handle.url + "/credentials",
+                data={"username": "jakeg", "password": "right"},
+            )
+            assert r.status_code == 200
+            assert await asyncio.wait_for(waiter, timeout=2) == Credentials("jakeg", "right")
     finally:
         await handle.aclose()

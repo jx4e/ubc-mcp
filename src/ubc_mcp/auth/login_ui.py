@@ -22,6 +22,11 @@ from starlette.routing import Route
 from .errors import LoginCancelled
 from .stores import Credentials
 
+# Shown the moment the password is submitted. The browser launch and the
+# CWL submit take several seconds before the flow knows whether Duo will
+# be involved, so the page says so rather than sitting silent.
+CHECKING_MESSAGE = "Signing in… checking whether Duo is needed."
+
 _PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -40,40 +45,75 @@ _PAGE = """<!doctype html>
   button {{ width: 100%; margin-top: 1.25rem; padding: .6rem; font-size: 1rem;
             border: 0; border-radius: 6px; cursor: pointer;
             background: #0b5fff; color: #fff; }}
-  #msg {{ margin-top: 1rem; font-size: .9rem; opacity: .85; }}
+  [hidden] {{ display: none !important; }}
+  #spin {{ width: 1.5rem; height: 1.5rem; margin: .25rem auto 0; border-radius: 50%;
+           border: 3px solid rgba(128,128,128,.3); border-top-color: #0b5fff;
+           animation: turn .9s linear infinite; }}
+  @keyframes turn {{ to {{ transform: rotate(360deg); }} }}
+  @media (prefers-reduced-motion: reduce) {{ #spin {{ animation-duration: 2s; }} }}
+  #msg {{ margin-top: 1rem; font-size: .9rem; opacity: .85; text-align: center;
+          min-height: 1.5em; }}
+  #msg.ok {{ color: #1a7f37; opacity: 1; }}
+  #msg.error {{ color: #c62828; opacity: 1; }}
+  #msg.ok::before {{ content: "\\2713\\00a0 "; }}
+  #msg.error::before {{ content: "\\2717\\00a0 "; }}
 </style>
 <div class="card">
   <h1>Sign in to UBC</h1>
-  <form id="f" style="display:{form_display}">
+  <form id="f"{form_hidden}>
     <label for="u">CWL username</label>
     <input id="u" name="username" autocomplete="username" autofocus>
-    {password_field}
+    <label for="p">CWL password</label>
+    <input id="p" name="password" type="password" autocomplete="current-password">
     <button type="submit">Sign in</button>
   </form>
+  <div id="spin"{spin_hidden}></div>
   <div id="msg">{initial_message}</div>
 </div>
 <script>
 const base = {base!r};
 const form = document.getElementById('f');
+const pw = document.getElementById('p');
+const spin = document.getElementById('spin');
 const msg = document.getElementById('msg');
-if (form) form.addEventListener('submit', async (e) => {{
+let timer = null;
+let inflight = false;
+
+// One function decides what is on screen, from one status object. The
+// page never reasons about history: the server's /status is the truth,
+// and the only local render is the optimistic one right after submit.
+function render(s) {{
+  const pending = s.state === 'pending';
+  const showForm = pending && s.need_password;
+  if (showForm && form.hidden) {{ pw.value = ''; pw.focus(); }}
+  form.hidden = !showForm;
+  spin.hidden = !pending || showForm;
+  msg.textContent = s.message;
+  msg.className = pending ? '' : s.state;
+  if (!pending && timer) {{ clearInterval(timer); timer = null; }}
+}}
+
+form.addEventListener('submit', async (e) => {{
   e.preventDefault();
-  form.style.display = 'none';
-  msg.textContent = 'Signing in\\u2026';
-  await fetch(base + '/credentials', {{
-    method: 'POST',
-    headers: {{'Content-Type': 'application/x-www-form-urlencoded'}},
-    body: new URLSearchParams(new FormData(form)),
-  }});
-  msg.textContent = 'Password received. Sign-in continues \\u2014 you can close this tab.';
+  const body = new URLSearchParams(new FormData(form));
+  inflight = true;  // a poll landing before the POST would re-show the form
+  render({{state: 'pending', need_password: false, message: {checking!r}}});
+  try {{
+    await fetch(base + '/credentials', {{
+      method: 'POST',
+      headers: {{'Content-Type': 'application/x-www-form-urlencoded'}},
+      body,
+    }});
+  }} catch (_) {{}}
+  inflight = false;
 }});
-setInterval(async () => {{
+
+timer = setInterval(async () => {{
+  if (inflight) return;
   try {{
     const r = await fetch(base + '/status');
     if (!r.ok) return;
-    const s = await r.json();
-    if (s.message) msg.textContent = s.message;
-    if (s.state !== 'pending' && form) form.style.display = 'none';
+    render(await r.json());
   }} catch (_) {{}}
 }}, 800);
 </script>
@@ -117,6 +157,16 @@ class LocalLoginHandle:
     def done(self, ok: bool, msg: str) -> None:
         self._state = "ok" if ok else "error"
         self._message = msg
+
+    def reprompt(self, msg: str) -> None:
+        """Ask for the password again on this same page. Re-arms the form,
+        shows `msg` as the reason, and replaces the waiter so the next
+        await_credentials() blocks on the next submission."""
+        self._need_password = True
+        self._submitted = False
+        self._message = msg
+        self._creds = asyncio.get_running_loop().create_future()
+        self._creds.add_done_callback(lambda f: f.cancelled() or f.exception())
 
     # --- lifecycle ---
 
@@ -181,16 +231,15 @@ class LocalLoginHandle:
     async def _page(self, request: Request) -> Response:
         if (bad := self._check(request)) is not None:
             return bad
-        password_field = (
-            '<label for="p">CWL password</label>\n'
-            '    <input id="p" name="password" type="password" autocomplete="current-password">'
-            if self._need_password else ""
-        )
+        # The form is always in the page (a reprompt may need it later); the
+        # server only decides what is visible on first paint. After that the
+        # page's own script renders from /status.
         return HTMLResponse(_PAGE.format(
-            form_display="block" if self._need_password else "none",
+            form_hidden="" if self._need_password else " hidden",
+            spin_hidden=" hidden" if self._need_password else "",
             initial_message=html.escape(self._message),
-            password_field=password_field,
             base=f"/login/{self._token}",
+            checking=CHECKING_MESSAGE,
         ))
 
     async def _post_credentials(self, request: Request) -> Response:
@@ -204,7 +253,7 @@ class LocalLoginHandle:
             self._creds.set_result(
                 Credentials(str(form.get("username", "")), str(form.get("password", "")))
             )
-        self._message = "Signing in…"
+        self._message = CHECKING_MESSAGE
         return JSONResponse({"ok": True})
 
     async def _status(self, request: Request) -> Response:
