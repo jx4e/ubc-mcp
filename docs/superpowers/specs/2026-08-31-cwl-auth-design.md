@@ -373,13 +373,18 @@ Sanitized copies are committed to `tests/fixtures/`; raw captures stay in
 - MCP form-mode elicitation for non-sensitive fields.
 - Packaging the server for non-technical installation.
 
-## Open question deferred to the Canvas module
+## Open question deferred to the Canvas module — RESOLVED 2026-09-09
 
-Canvas has a first-class REST API with personal access tokens generated from
-`/profile/settings`. If UBC has not disabled token generation, a Canvas module
-built on a token is materially better than a cookie session: stable JSON, no
-browser, no expiry.
+This section asked whether Canvas personal access tokens would make a
+session-based Canvas module unnecessary.
 
-This does not change the present design — the CWL module is still required for
-Workday, SSC, and anything the Canvas API does not expose. But the Canvas module
-should evaluate tokens before committing to session-based access.
+**They would, but UBC has disabled them.** `canvas.ubc.ca/profile/settings`
+shows "+ New Access Token" greyed out: "Your Canvas administrators have chosen
+to limit your ability to generate your own access token." So an ordinary
+student cannot mint one, and the CWL session is the only route in. This module
+is required for Canvas rather than merely useful.
+
+The consolation is a good one: the Canvas REST API accepts the CWL session
+cookie directly (verified — `200 application/json` authenticated, `401` not),
+so the Canvas module can use JSON endpoints via `Session.cookies()` and httpx
+without launching a browser or parsing HTML. See `_dev/FINDINGS.md`.

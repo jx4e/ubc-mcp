@@ -129,7 +129,7 @@ async def test_wrong_password_rejected_fast():
     page = FakePage(
         start_url=IDP_URL,
         on_submit=IDP_URL,
-        visible=["input[name='password']"],
+        visible=["input#password"],
     )
     sleep, monotonic = make_clock(page)
     with pytest.raises(CredentialsRejected):
@@ -177,7 +177,7 @@ async def test_no_secret_appears_in_any_status_message():
 
 
 async def test_credentials_rejected_message_has_no_password():
-    page = FakePage(start_url=IDP_URL, on_submit=IDP_URL, visible=["input[name='password']"])
+    page = FakePage(start_url=IDP_URL, on_submit=IDP_URL, visible=["input#password"])
     sleep, monotonic = make_clock(page)
     with pytest.raises(CredentialsRejected) as exc:
         await perform_cwl_login(page, CANVAS, CREDS, None, sleep=sleep, monotonic=monotonic,

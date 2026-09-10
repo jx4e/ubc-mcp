@@ -16,6 +16,35 @@ CWL single sign-on with Duo, exposed as three MCP tools:
 Canvas is the only service wired up so far. Adding Workday or SSC means
 adding a `ServiceTarget` record, not new authentication code.
 
+## Canvas
+
+| Tool | What it does |
+|---|---|
+| `ubc_canvas_courses(active_only=True)` | Your Canvas courses |
+| `ubc_canvas_assignments(course_id)` | A course's assignments, with submission state |
+| `ubc_canvas_grades(course_id=None)` | Coursework scores — **not official grades** |
+| `ubc_canvas_announcements(course_id=None, since_days=14)` | Recent announcements |
+| `ubc_canvas_modules(course_id)` | Modules and their items |
+| `ubc_canvas_whats_due(days=14)` | Unsubmitted work due soon, across all courses |
+
+Every tool signs you in automatically if needed, and takes `full=True` to
+return Canvas's untrimmed JSON instead of the summarised fields.
+
+**Grades are coursework only.** `ubc_canvas_grades` reports what an instructor
+has marked in Canvas so far. It is not your official standing — that lives in
+Workday — and it can omit entire assessments that have not been graded yet.
+
+**Why there is no API token.** UBC has disabled self-service access tokens
+(`/profile/settings` shows "+ New Access Token" greyed out), so these tools use
+your CWL session instead. The upside is that no browser runs after sign-in:
+Canvas's REST API accepts the session cookie directly, so this is plain JSON
+over HTTPS.
+
+**Fixture caveat.** The test fixtures for Canvas response shapes were written
+from Canvas's public API documentation, not captured from a real account. Run
+`uv run python _dev/capture_canvas.py` to replace them with sanitized real
+responses and correct `shape.py` wherever they disagree.
+
 ## Known limitations
 
 These are not edge cases — read them before you trust this with your CWL

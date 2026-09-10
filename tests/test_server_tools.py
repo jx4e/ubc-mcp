@@ -11,7 +11,7 @@ from ubc_mcp.server import auth_status, logout, ubc_login, ubc_logout
 
 def _duo_cookie(days):
     return {
-        "name": "duo_trust",
+        "name": "browsertrust|DUOXN76|DAOEJJ",
         "value": "x",
         "domain": "api-x.duosecurity.com",
         "path": "/",
