@@ -117,7 +117,7 @@ async def main() -> None:
     surface = LoudSurface()
     credentials = ChainCredentialProvider([
         EnvCredentialProvider(),
-        FileCredentialProvider(FileCredentialStore(scratch), surface),
+        FileCredentialProvider(FileCredentialStore(scratch)),
     ])
     print("signing in...", file=sys.stderr, flush=True)
     session = await ensure_session(

@@ -48,7 +48,7 @@ async def _client():
         sessions=FileSessionStore(scratch),
         credentials=ChainCredentialProvider([
             EnvCredentialProvider(),
-            FileCredentialProvider(FileCredentialStore(scratch), surface),
+            FileCredentialProvider(FileCredentialStore(scratch)),
         ]),
         surface=surface,
     )

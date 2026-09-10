@@ -11,7 +11,7 @@ from mcp.server.mcpserver import Context
 
 from .errors import LoginCancelled
 from .login_ui import LocalLoginSurface
-from .providers import LoginHandle, LoginSurface
+from .surface import LoginHandle, LoginSurface
 
 _MESSAGE = (
     "Sign in to UBC with your CWL account. This opens a local page on your own "
@@ -36,6 +36,9 @@ class _ElicitedHandle:
 
     def status(self, msg: str) -> None:
         self._inner.status(msg)
+
+    def reprompt(self, msg: str) -> None:
+        self._inner.reprompt(msg)
 
     def done(self, ok: bool, msg: str) -> None:
         self._inner.done(ok, msg)

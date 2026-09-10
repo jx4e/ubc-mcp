@@ -91,7 +91,7 @@ async def test_real_canvas_login(tmp_path):
     surface = AnnouncingSurface()
     credentials = ChainCredentialProvider([
         EnvCredentialProvider(),
-        FileCredentialProvider(FileCredentialStore(tmp_path), surface),
+        FileCredentialProvider(FileCredentialStore(tmp_path)),
     ])
 
     print(
@@ -123,7 +123,7 @@ async def test_second_login_reuses_the_session(tmp_path):
     surface = AnnouncingSurface()
     credentials = ChainCredentialProvider([
         EnvCredentialProvider(),
-        FileCredentialProvider(FileCredentialStore(tmp_path), surface),
+        FileCredentialProvider(FileCredentialStore(tmp_path)),
     ])
     print("  first login (opens a browser)", file=sys.stderr, flush=True)
     first = await ensure_session(

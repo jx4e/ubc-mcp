@@ -59,7 +59,7 @@ async def login(service: str, ctx: Context, user_id: str | None = None) -> str:
     surface = McpLoginSurface(ctx)
     credentials = ChainCredentialProvider([
         EnvCredentialProvider(),
-        FileCredentialProvider(_default_credentials(), surface),
+        FileCredentialProvider(_default_credentials()),
     ])
     await ensure_session(
         user_id,
@@ -166,7 +166,7 @@ async def with_canvas(ctx: Context, fn, user_id: str | None = None):
     surface = McpLoginSurface(ctx)
     credentials = ChainCredentialProvider([
         EnvCredentialProvider(),
-        FileCredentialProvider(_default_credentials(), surface),
+        FileCredentialProvider(_default_credentials()),
     ])
 
     for attempt in (1, 2):
