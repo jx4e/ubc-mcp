@@ -13,7 +13,8 @@ import httpx
 
 from .cwl import Reporter, perform_cwl_login
 from .errors import CredentialsRejected, ServiceUnreachable, UbcAuthError
-from .providers import CredentialProvider, LoginHandle, LoginSurface
+from .providers import CredentialProvider
+from .surface import LoginHandle, LoginSurface
 from .session import Session
 from .stores import Credentials, SessionStore
 from .targets import ServiceTarget
@@ -121,6 +122,61 @@ class _PlaywrightPage:
             return False
 
 
+REJECTED_TYPED_MESSAGE = "CWL rejected that username or password. Try again."
+REJECTED_SAVED_MESSAGE = "CWL rejected your saved password. Enter your current one."
+SIGNED_IN_MESSAGE = "Signed in. You can close this tab."
+
+
+class _OnePage:
+    """The single login page an ensure_session call may open.
+
+    Shared by the password prompt and the Duo progress, so whatever the
+    human is looking at is where every later message lands. Opened lazily
+    by whichever needs it first — a fully silent re-login never flashes
+    one up — and closed exactly once, by the flow, at the end.
+    """
+
+    def __init__(self, surface: LoginSurface) -> None:
+        self._surface = surface
+        self.handle: LoginHandle | None = None
+        self._asked = False
+        self.rejected = False  # the flow sets this when CWL refused a password
+
+    async def ask(self) -> Credentials:
+        """AskHuman for the credential providers."""
+        reason = None
+        if self.rejected:
+            # A password the human typed here gets "try again"; one that came
+            # from the file or the environment was never seen by them.
+            reason = REJECTED_TYPED_MESSAGE if self._asked else REJECTED_SAVED_MESSAGE
+        if self.handle is None:
+            self.handle = await self._surface.open(need_password=True)
+            if reason is not None:
+                self.handle.status(reason)
+        else:
+            self.handle.reprompt(reason or "Enter your CWL password.")
+        self._asked = True
+        return await self.handle.await_credentials()
+
+    async def report(self, msg: str) -> None:
+        """Reporter for cwl.py: progress the human must see."""
+        if self.handle is None:
+            self.handle = await self._surface.open(need_password=False)
+        self.handle.status(msg)
+
+    async def finish(self, ok: bool, msg: str) -> None:
+        if self.handle is None:
+            return
+        self.handle.done(ok, msg)
+        # The page polls every 800ms; give it one poll to show the final
+        # message before the server goes away underneath it.
+        await asyncio.sleep(1.0)
+
+    async def aclose(self) -> None:
+        if self.handle is not None:
+            await self.handle.aclose()
+
+
 async def ensure_session(
     user_id: str,
     target: ServiceTarget,
@@ -138,40 +194,23 @@ async def ensure_session(
         return stored
 
     seed = stored.storage_state if stored is not None else None
-    handle: LoginHandle | None = None
-
-    async def report(msg: str) -> None:
-        """Open the page only once there is something a human must see, so a
-        fully silent re-login never flashes one up."""
-        nonlocal handle
-        if handle is None:
-            handle = await surface.open(need_password=False)
-        handle.status(msg)
-
-    came_from_storage = True
+    page = _OnePage(surface)
     try:
         for attempt in (1, 2):
             creds = await credentials.provide(
-                user_id, reason=f"sign in to {target.name}"
+                user_id, f"sign in to {target.name}", page.ask
             )
             try:
-                state = await browser.run(target, creds, report, seed)
+                state = await browser.run(target, creds, page.report, seed)
             except CredentialsRejected:
-                # The password that reached this point came from whichever
-                # provider served it (env, file, or a fresh prompt) — the
-                # `credentials` argument is typically a ChainCredentialProvider
-                # (see providers.py) that tries them in order and remembers
-                # only the one that actually answered. A rejection means that
-                # provider's value is wrong, so `forget` is asked to act on
-                # it alone: an env override that is wrong does not destroy a
-                # perfectly good stored file password, and a stored password
-                # that is wrong does get deleted so the retry can ask a human
-                # for a current one. The retry runs at most once, so a
-                # repeatedly wrong password cannot loop.
-                if attempt == 2 or not came_from_storage:
+                # Whichever provider served this password is asked to forget
+                # it (see ChainCredentialProvider), then the flow asks once
+                # more — on the same page, if one is open. The retry runs at
+                # most once, so a repeatedly wrong password cannot loop.
+                if attempt == 2:
                     raise
                 await credentials.forget(user_id)
-                came_from_storage = False
+                page.rejected = True
                 continue
 
             session = Session(
@@ -181,26 +220,19 @@ async def ensure_session(
                 created_at=datetime.now(UTC),
             )
             sessions.save(session)
-            if handle is not None:
-                handle.done(True, "Signed in. You can close this tab.")
-                # The page polls every 800ms; give it one poll to show the
-                # final message before the server goes away underneath it.
-                await asyncio.sleep(1.0)
+            await page.finish(True, SIGNED_IN_MESSAGE)
             return session
 
         raise CredentialsRejected("CWL rejected that username or password.")
     except UbcAuthError as exc:
-        if handle is not None:
-            try:
-                # Reporting the failure to the page must never obscure the
-                # failure itself: if done() (or the poll-visibility sleep)
-                # raises, swallow it here rather than let it replace the
-                # UbcAuthError we are already propagating.
-                handle.done(False, str(exc))
-                await asyncio.sleep(1.0)
-            except Exception:
-                pass
+        try:
+            # Reporting the failure to the page must never obscure the
+            # failure itself: if done() (or the poll-visibility sleep)
+            # raises, swallow it here rather than let it replace the
+            # UbcAuthError we are already propagating.
+            await page.finish(False, str(exc))
+        except Exception:
+            pass
         raise
     finally:
-        if handle is not None:
-            await handle.aclose()
+        await page.aclose()

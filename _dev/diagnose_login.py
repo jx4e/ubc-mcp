@@ -57,6 +57,10 @@ class LoudHandle:
     def url(self):
         return self._inner.url
 
+    def reprompt(self, msg):
+        say(f"page: asking for the password again — {msg}")
+        self._inner.reprompt(msg)
+
     async def await_credentials(self):
         say("waiting for you to submit the form...")
         creds = await self._inner.await_credentials()
@@ -110,7 +114,7 @@ async def main() -> None:
     surface = LoudSurface()
     credentials = ChainCredentialProvider([
         EnvCredentialProvider(),
-        FileCredentialProvider(FileCredentialStore(d), surface),
+        FileCredentialProvider(FileCredentialStore(d)),
     ])
 
     say("calling ensure_session...")

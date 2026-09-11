@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from ubc_mcp.auth.errors import CredentialsRejected, DuoNotApproved
+from ubc_mcp.auth.errors import CredentialsRejected, DuoNotApproved, LoginCancelled
 from ubc_mcp.auth.flow import ensure_session, probe_session
 from ubc_mcp.auth.providers import FileCredentialProvider
 from ubc_mcp.auth.session import Session
@@ -109,9 +109,11 @@ class FakeRunner:
 
 
 class FakeHandle:
-    def __init__(self, creds):
+    def __init__(self, creds, cancelled=False):
         self._creds = creds
+        self._cancelled = cancelled
         self.statuses = []
+        self.reprompted = []
         self.finished = None
         self.closed = False
 
@@ -120,10 +122,15 @@ class FakeHandle:
         return "http://127.0.0.1:1/login/tok"
 
     async def await_credentials(self):
+        if self._cancelled:
+            raise LoginCancelled("This sign-in link expired before it was used.")
         return self._creds
 
     def status(self, msg):
         self.statuses.append(msg)
+
+    def reprompt(self, msg):
+        self.reprompted.append(msg)
 
     def done(self, ok, msg):
         self.finished = (ok, msg)
@@ -154,14 +161,15 @@ class ReportingRunner:
 
 
 class FakeSurface:
-    def __init__(self, creds):
+    def __init__(self, creds, cancelled=False):
         self._creds = creds
+        self._cancelled = cancelled
         self.opened = []
         self.handles = []
 
     async def open(self, *, need_password: bool):
         self.opened.append(need_password)
-        h = FakeHandle(self._creds)
+        h = FakeHandle(self._creds, cancelled=self._cancelled)
         self.handles.append(h)
         return h
 
@@ -178,7 +186,7 @@ async def test_valid_stored_session_short_circuits(tmp_path, monkeypatch):
     got = await ensure_session(
         "jake", CANVAS,
         sessions=sessions,
-        credentials=FileCredentialProvider(FileCredentialStore(tmp_path), surface),
+        credentials=FileCredentialProvider(FileCredentialStore(tmp_path)),
         surface=surface,
         browser=runner,
     )
@@ -210,7 +218,7 @@ async def test_expired_session_triggers_one_browser_login(tmp_path, monkeypatch)
     got = await ensure_session(
         "jake", CANVAS,
         sessions=sessions,
-        credentials=FileCredentialProvider(creds_store, surface),
+        credentials=FileCredentialProvider(creds_store),
         surface=surface,
         browser=runner,
     )
@@ -233,12 +241,15 @@ async def test_stale_stored_password_is_forgotten_and_retried_once(tmp_path, mon
     await ensure_session(
         "jake", CANVAS,
         sessions=sessions,
-        credentials=FileCredentialProvider(creds_store, surface),
+        credentials=FileCredentialProvider(creds_store),
         surface=surface,
         browser=runner,
     )
     assert runner.launches == 2
     assert surface.opened == [True]          # asked exactly once
+    assert surface.handles[0].statuses[0] == (
+        "CWL rejected your saved password. Enter your current one."
+    )
     assert creds_store.read("jake") == Credentials("jakeg", "NEW")
 
 
@@ -257,12 +268,16 @@ async def test_wrong_password_is_retried_once_then_raises(tmp_path, monkeypatch)
         await ensure_session(
             "jake", CANVAS,
             sessions=sessions,
-            credentials=FileCredentialProvider(creds_store, surface),
+            credentials=FileCredentialProvider(creds_store),
             surface=surface,
             browser=runner,
         )
     assert runner.launches == 2                     # exactly one retry
-    assert surface.opened == [True, True]            # initial prompt, then re-prompt
+    assert surface.opened == [True]                  # one page for both asks
+    handle = surface.handles[0]
+    assert handle.reprompted == ["CWL rejected that username or password. Try again."]
+    assert handle.finished == (False, "nope")
+    assert handle.closed is True
 
 
 async def test_previous_storage_state_is_seeded_into_the_browser(tmp_path, monkeypatch):
@@ -279,7 +294,7 @@ async def test_previous_storage_state_is_seeded_into_the_browser(tmp_path, monke
     await ensure_session(
         "jake", CANVAS,
         sessions=sessions,
-        credentials=FileCredentialProvider(creds_store, surface),
+        credentials=FileCredentialProvider(creds_store),
         surface=surface,
         browser=runner,
     )
@@ -303,7 +318,7 @@ async def test_env_password_rejection_does_not_destroy_the_file_password(tmp_pat
     surface = FakeSurface(Credentials("should", "not-be-used"))
     chain = ChainCredentialProvider([
         EnvCredentialProvider(),
-        FileCredentialProvider(creds_store, surface),
+        FileCredentialProvider(creds_store),
     ])
 
     with pytest.raises(CredentialsRejected):
@@ -346,7 +361,7 @@ async def test_status_handle_opens_once_on_first_report_and_marks_success(tmp_pa
     got = await ensure_session(
         "jake", CANVAS,
         sessions=sessions,
-        credentials=FileCredentialProvider(creds_store, surface),
+        credentials=FileCredentialProvider(creds_store),
         surface=surface,
         browser=runner,
     )
@@ -374,7 +389,7 @@ async def test_status_handle_never_opened_for_a_fully_silent_login(tmp_path, mon
     await ensure_session(
         "jake", CANVAS,
         sessions=sessions,
-        credentials=FileCredentialProvider(creds_store, surface),
+        credentials=FileCredentialProvider(creds_store),
         surface=surface,
         browser=runner,
     )
@@ -402,7 +417,7 @@ async def test_status_handle_marks_failure_and_closes_when_runner_raises(tmp_pat
         await ensure_session(
             "jake", CANVAS,
             sessions=sessions,
-            credentials=FileCredentialProvider(creds_store, surface),
+            credentials=FileCredentialProvider(creds_store),
             surface=surface,
             browser=runner,
         )
@@ -411,3 +426,101 @@ async def test_status_handle_marks_failure_and_closes_when_runner_raises(tmp_pat
     handle = surface.handles[0]
     assert handle.finished == (False, str(failure))
     assert handle.closed is True
+
+
+async def test_duo_progress_lands_on_the_password_page(tmp_path, monkeypatch):
+    """The whole point of one page per sign-in: the human types a password,
+    and the Duo status then appears on that same page rather than on a
+    second page nobody was told about."""
+    sessions = FileSessionStore(tmp_path)
+    creds_store = FileCredentialStore(tmp_path)  # empty: the human is asked
+    good_state = {"cookies": [], "origins": []}
+    runner = ReportingRunner(good_state, messages=("Push sent",))
+    monkeypatch.setattr("ubc_mcp.auth.flow.probe_session", lambda *a, **k: _false())
+    monkeypatch.setattr("ubc_mcp.auth.flow.asyncio.sleep", _no_sleep)
+    surface = FakeSurface(Credentials("jakeg", "typed"))
+
+    await ensure_session(
+        "jake", CANVAS,
+        sessions=sessions,
+        credentials=FileCredentialProvider(creds_store),
+        surface=surface,
+        browser=runner,
+    )
+
+    assert surface.opened == [True]
+    assert len(surface.handles) == 1
+    handle = surface.handles[0]
+    assert handle.statuses == ["Push sent"]
+    assert handle.finished == (True, "Signed in. You can close this tab.")
+    assert handle.closed is True
+
+
+async def test_password_page_is_finished_and_closed_after_a_silent_duo(tmp_path, monkeypatch):
+    """Duo trust still valid after a fresh password: nothing is reported,
+    but the page the human typed on must still be told it worked and then
+    closed — the provider no longer does either."""
+    sessions = FileSessionStore(tmp_path)
+    creds_store = FileCredentialStore(tmp_path)
+    runner = FakeRunner([{"cookies": [], "origins": []}])
+    monkeypatch.setattr("ubc_mcp.auth.flow.probe_session", lambda *a, **k: _false())
+    monkeypatch.setattr("ubc_mcp.auth.flow.asyncio.sleep", _no_sleep)
+    surface = FakeSurface(Credentials("jakeg", "typed"))
+
+    await ensure_session(
+        "jake", CANVAS,
+        sessions=sessions,
+        credentials=FileCredentialProvider(creds_store),
+        surface=surface,
+        browser=runner,
+    )
+
+    assert surface.opened == [True]
+    handle = surface.handles[0]
+    assert handle.finished == (True, "Signed in. You can close this tab.")
+    assert handle.closed is True
+
+
+async def test_password_page_shows_the_failure_when_login_fails(tmp_path, monkeypatch):
+    sessions = FileSessionStore(tmp_path)
+    creds_store = FileCredentialStore(tmp_path)
+    failure = DuoNotApproved("The Duo push was not approved in time.")
+    runner = FakeRunner([failure])
+    monkeypatch.setattr("ubc_mcp.auth.flow.probe_session", lambda *a, **k: _false())
+    monkeypatch.setattr("ubc_mcp.auth.flow.asyncio.sleep", _no_sleep)
+    surface = FakeSurface(Credentials("jakeg", "typed"))
+
+    with pytest.raises(DuoNotApproved):
+        await ensure_session(
+            "jake", CANVAS,
+            sessions=sessions,
+            credentials=FileCredentialProvider(creds_store),
+            surface=surface,
+            browser=runner,
+        )
+
+    handle = surface.handles[0]
+    assert handle.finished == (False, str(failure))
+    assert handle.closed is True
+
+
+async def test_cancelled_password_prompt_propagates_and_closes_the_page(tmp_path, monkeypatch):
+    sessions = FileSessionStore(tmp_path)
+    creds_store = FileCredentialStore(tmp_path)
+    runner = FakeRunner([])
+    monkeypatch.setattr("ubc_mcp.auth.flow.probe_session", lambda *a, **k: _false())
+    monkeypatch.setattr("ubc_mcp.auth.flow.asyncio.sleep", _no_sleep)
+    surface = FakeSurface(Credentials("jakeg", "typed"), cancelled=True)
+
+    with pytest.raises(LoginCancelled):
+        await ensure_session(
+            "jake", CANVAS,
+            sessions=sessions,
+            credentials=FileCredentialProvider(creds_store),
+            surface=surface,
+            browser=runner,
+        )
+
+    assert runner.launches == 0
+    assert surface.handles[0].closed is True
+    assert creds_store.read("jake") is None

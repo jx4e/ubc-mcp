@@ -181,7 +181,10 @@ Workday or SSC later is a new record, not new code.
 
 ```python
 class CredentialProvider(Protocol):
-    async def provide(self, user_id: str, reason: str) -> Credentials
+    async def provide(self, user_id: str, reason: str, ask: AskHuman) -> Credentials
+
+# Supplied by ensure_session; opens (or re-arms) the flow's one login page.
+AskHuman = Callable[[], Awaitable[Credentials]]
 
 class SessionStore(Protocol):
     def load(self, user_id: str, service: str) -> Session | None
@@ -194,6 +197,7 @@ class LoginSurface(Protocol):
 class LoginHandle(Protocol):
     async def await_credentials(self) -> Credentials
     def status(self, msg: str) -> None
+    def reprompt(self, msg: str) -> None   # re-arm the form on the same page
     def done(self, ok: bool, msg: str) -> None
 
 async def ensure_session(
@@ -242,9 +246,11 @@ mode `0600`, creating parent directories with mode `0700`.
    unauthenticated requests to CWL rather than returning 401. Valid → return.
    This is the common path and costs roughly 100ms with no browser.
 2. **Obtain credentials** from the `CredentialProvider`. The default
-   implementation returns the stored pair, or — on a miss — opens the login
-   surface with `need_password=True`, awaits the form submission, and persists
-   the result.
+   implementation returns the stored pair, or — on a miss — calls the `ask`
+   callback the flow passed in, which opens the flow's single login page with
+   `need_password=True` and awaits the form submission; the provider then
+   persists the result. Providers never own a page: `ensure_session` opens at
+   most one per call and every later status update lands on it.
 3. **Launch headless Chromium**, seeding the context with the stored
    `storage_state` so the Duo trust cookie is presented. Navigate to
    `target.entry_url`.
@@ -253,11 +259,12 @@ mode `0600`, creating parent directories with mode `0700`.
 5. **Fill and submit the CWL form.**
 6. **Fast rejection check.** Wait up to 12s for the URL to advance to Duo or to
    the authenticated host. If it does not advance *and* the password field is
-   still visible, CWL rejected the credentials. If the password came from
-   storage, delete it and restart the flow once from step 2 so the user is
-   prompted for a current one; if it was just entered by hand, raise
-   `CredentialsRejected`. The retry happens at most once per call, so a genuinely
-   wrong password cannot loop. This check is deliberately conservative: a slow
+   still visible, CWL rejected the credentials. Ask the provider that served
+   the password to forget it and restart the flow once from step 2. If the
+   page is already open the form is re-armed there with the reason ("try
+   again" for a typed password, "enter your current one" for a stale saved
+   one); a second rejection raises `CredentialsRejected`. The retry happens
+   at most once per call, so a genuinely wrong password cannot loop. This check is deliberately conservative: a slow
    but valid login falls through to the normal wait rather than being
    misreported.
 7. **Duo.** Wait for either the authenticated host or `duosecurity.com`.

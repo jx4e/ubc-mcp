@@ -42,8 +42,11 @@ over HTTPS.
 
 **Fixture caveat.** The test fixtures for Canvas response shapes were written
 from Canvas's public API documentation, not captured from a real account. Run
-`uv run python _dev/capture_canvas.py` to replace them with sanitized real
-responses and correct `shape.py` wherever they disagree.
+`uv run python _dev/capture_canvas.py` to capture sanitized real responses
+into `_dev/fixtures/canvas/` (gitignored), then correct `shape.py` and the
+fixtures in `tests/canvas/` wherever they disagree. The live test in
+`tests/canvas/test_live_canvas.py` checks the same thing against Canvas
+directly — see "Development" below.
 
 ## Known limitations
 
@@ -70,31 +73,16 @@ message the model does see. The link is still bounded — it only serves
 fallback path is not equivalent to the main one, and you should assume the
 model has seen the link when your client needs the fallback.
 
-**Canvas's own URL and selector values are unverified placeholders.** The
-`ServiceTarget` entry point, its authenticated host, and its session-probe
-URL (in `src/ubc_mcp/auth/targets.py`), plus every CWL/Duo form selector (in
-`src/ubc_mcp/auth/cwl.py`), were written from best guesses about UBC's login
-flow — nobody has yet run a real CWL sign-in and checked them against what
-the pages actually send back. They may well be wrong. The first real login
-attempt may fail and require correcting these constants against what you
-actually observe. See "Before your first real run" below.
-
-## Before your first real run
-
-The plan for this project calls for a one-time discovery step,
-`_dev/discover_canvas.py`, that walks a real Canvas CWL login headed (so you
-can watch it), captures the actual page HTML/selectors/cookies along the
-way, and writes up `_dev/FINDINGS.md` with what it found. **That script has
-not been written yet** — it requires a real CWL sign-in and a Duo push
-approval, which is not something this repository's automation can do on
-your behalf. `_dev/FINDINGS.md` does not exist either.
-
-Until someone runs that discovery step, the placeholder values described
-above are unverified. If your first `ubc_login` call fails partway through
-CWL or Duo, that is the most likely reason — see the "Canvas's own URL and
-selector values" limitation above, and check Task 2 of
-`docs/superpowers/plans/2026-08-31-cwl-auth-module.md` for exactly what the
-discovery script is meant to capture and how to write it.
+**The login flow is tied to UBC's current pages.** The CWL and Duo form
+selectors (in `src/ubc_mcp/auth/cwl.py`) and Canvas's entry, host and
+session-probe URLs (in `src/ubc_mcp/auth/targets.py`) were checked against a
+real CWL sign-in on 2026-09-09 — `_dev/FINDINGS.md` records what the pages
+actually send, including a Duo trust-window bug that check caught. They are
+still constants. If UBC changes its login page or Duo changes its prompt,
+`ubc_login` will fail partway through until they are corrected.
+`_dev/discover_canvas.py` re-captures the pages (headed, so you can watch)
+and `_dev/diagnose_login.py` runs the flow end to end with timings; both need
+a real sign-in and a Duo approval from you.
 
 ## Install
 
@@ -119,6 +107,13 @@ Call `ubc_login`. What happens depends on what is still valid:
 - **CWL expired, Duo trust valid** — silent re-login with the stored password.
 - **Duo trust expired** — a page opens saying to approve the push on your phone.
 - **First run** — that page also asks for your CWL password.
+
+The page stays with you for the whole sign-in. After you submit your
+password it shows a spinner while the headless browser signs in and checks
+whether Duo is needed; if a push goes out it tells you to check your phone;
+and it ends with a tick once you are signed in. A rejected password brings
+the form back on the same page with the reason, so there is never a second
+link to find.
 
 The page is served on `127.0.0.1` on your own machine, at a single-use link
 that expires in five minutes. Your password is POSTed to that local page and
@@ -150,28 +145,33 @@ each session to delete it.
 ```bash
 uv sync --extra dev                              # installs pytest for the commands below
 uv run pytest                                    # unit tests, no network
-UBC_LIVE_TESTS=1 uv run pytest tests/test_live.py -v -s   # real CWL + Duo
+UBC_LIVE_TESTS=1 uv run pytest tests/test_live.py -v -s                 # real CWL + Duo
+UBC_LIVE_TESTS=1 uv run pytest tests/canvas/test_live_canvas.py -v -s   # real Canvas API
 ```
 
-The live test in `tests/test_live.py` is skipped unless `UBC_LIVE_TESTS=1`
-is set, so it never runs in CI and never runs by accident. It performs a
-real CWL login against UBC and needs a Duo push approved on your own phone —
-it is not something to run unattended, and as of this writing it has never
-been run at all (see "Before your first real run" above for why).
+The live tests in `tests/test_live.py` and `tests/canvas/test_live_canvas.py`
+are skipped unless `UBC_LIVE_TESTS=1` is set, so they never run in CI and
+never run by accident. They perform a real CWL login against UBC and need a
+Duo push approved on your own phone, so they are not something to run
+unattended. The login flow itself was verified end to end on 2026-09-09
+(`_dev/FINDINGS.md` has the timings). The Canvas live test is the only check
+that Canvas's real response shapes match what `shape.py` assumes — the unit
+fixtures cannot catch that (see "Fixture caveat" above).
 
-The `-s` flag above is not optional. The test drives the auth package
+The `-s` flag above is not optional. The tests drive the auth package
 directly, with no MCP client in the loop, so nothing prints the sign-in URL
 for you unless the test does it itself — without `-s`, pytest captures that
 print and a run that needs a password or a fresh Duo push just hangs with
-no visible way to proceed. There are two ways to run it:
+no visible way to proceed. There are two ways to run them:
 
 - **Nothing pre-set** — a URL is printed to the terminal; open it, enter
   your CWL password, and approve the Duo push when it arrives.
 - **`UBC_CWL_USERNAME` / `UBC_CWL_PASSWORD` pre-set** — no page or URL is
   needed; the Duo push still arrives on your phone and still needs approval.
 
-Design: `docs/superpowers/specs/2026-08-31-cwl-auth-design.md`
-Discovery notes: `_dev/FINDINGS.md` (not yet written — see "Before your first real run")
+Auth design: `docs/superpowers/specs/2026-08-31-cwl-auth-design.md`
+Canvas design: `docs/superpowers/specs/2026-09-09-canvas-module-design.md`
+Discovery notes: `_dev/FINDINGS.md`
 
 ## Scope
 

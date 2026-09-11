@@ -8,6 +8,7 @@ from ubc_mcp.auth.stores import Credentials
 class FakeInnerHandle:
     def __init__(self):
         self.statuses = []
+        self.reprompted = []
         self.finished = None
         self.closed = False
 
@@ -20,6 +21,9 @@ class FakeInnerHandle:
 
     def status(self, msg):
         self.statuses.append(msg)
+
+    def reprompt(self, msg):
+        self.reprompted.append(msg)
 
     def done(self, ok, msg):
         self.finished = (ok, msg)
@@ -112,3 +116,14 @@ async def test_send_elicit_complete_on_done():
     handle.done(True, "Signed in.")
     await handle.aclose()
     assert ctx.session.completed  # the client was told the flow finished
+
+
+async def test_reprompt_reaches_the_local_page():
+    """A rejected password re-asks on the same local page; the wrapper must
+    not swallow that, or the human would wait on a form that never
+    reappears."""
+    ctx = FakeCtx("accept")
+    inner = FakeInnerSurface()
+    handle = await McpLoginSurface(ctx, inner).open(need_password=True)
+    handle.reprompt("CWL rejected that username or password. Try again.")
+    assert inner.handle.reprompted == ["CWL rejected that username or password. Try again."]
