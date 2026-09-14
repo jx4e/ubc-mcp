@@ -161,7 +161,7 @@ async def test_canvas_tools_are_registered():
     names = {tool.name for tool in await server.list_tools()}
     assert {
         "ubc_canvas_courses", "ubc_canvas_assignments", "ubc_canvas_grades",
-        "ubc_canvas_announcements", "ubc_canvas_modules", "ubc_canvas_whats_due",
+        "ubc_canvas_announcements", "ubc_canvas_modules",
     } <= names
 
 

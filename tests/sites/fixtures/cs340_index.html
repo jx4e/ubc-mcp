@@ -1,0 +1,690 @@
+
+
+
+<html>
+
+<head>
+<title>CPSC 340/540</title>
+<meta name="description" content="
+This is the course webpage for the machine learning courses CPSC 340/540 at the University of British Columbia.">
+<style>
+/* Make links unclickable in future lecture rows - JS will remove this class when date arrives */
+tr.future-content a[href*="slides/"],
+tr.future-content a[href*="homework/a"] {
+  pointer-events: none;
+  color: gray;
+  text-decoration: none;
+  cursor: default;
+}
+</style>
+</head>
+
+<font face="helvetica">
+
+<h1>CPSC 340/540 - Machine Learning and Data Mining (2026W1)</h1>
+
+<b>Lectures Sections</b> (beginning Sep 9th):
+<UL>
+  <LI>1pm - 1:50pm (Monday/Wednesday/Friday in DMP 310)
+  <LI>2pm - 2:50pm (Monday/Wednesday/Friday in DMP 310)
+</UL>
+
+Instructors: Prajeet Bajpai and Johnathan Wong<BR><p>
+Instructor office hours: Office hours will be held immediately following the second lecture each Wednesday (i.e. from 3-4pm). You can walk with the instructor from lecture, or meet them at the office hour location directly.
+
+<P>
+  <b>Tutorials</b> (beginning Sep 16):
+<p>
+  Starting in the second week of classes, we will have weekly tutorials run by the TAs. These often spend time on the most commonly misunderstood things from lectures over the past week, backfilling knowledge from prerequisite courses that people may be rusty on yet is helpful to be fluent in, and doing things like going through provided assignment code, reviewing background material, reviewing big concepts, and/or doing exercises. You can register for particular tutorial sections if you want to save a seat at a particular time, but note that you do not need to register in a tutorial section and you can attend whichever one you like. Attending them is optional, but recommended.
+<p>
+<!--
+  <UL>
+    <LI>TBD: </LI>
+  </UL>
+-->
+<UL>
+<LI> T1A: Tue, 4-5pm 
+<LI> T1B: Thu, 4-5pm 
+<LI> T1C: Thu, 2-3pm 
+<LI> T1D: Mon, 5-6pm 
+<LI> T1E: Tues, 1-2pm 
+<LI> T1F: Thu, 12-1pm 
+<LI> T1G: Thu, 1-2pm 
+<LI> T1H: Wed, 4-5pm
+</UL>
+<P>
+  <b>Teaching assistants</b>:
+<p>
+
+<UL>
+
+<li> <a href="mailto:tahn01@student.ubc.ca">Andrew Ahn</a>
+<li> <a href="mailto:willc135@student.ubc.ca">William Cheng</a>
+<li> <a href="mailto:curtfox@student.ubc.ca">Curtis Fox</a>
+<li> <a href="mailto:ahmedht@student.ubc.ca">Ahmed Hatem</a>
+<li> <a href="mailto:jzj03@student.ubc.ca">Zhejun Jiang</a>
+<li> <a href="mailto:akoochak@student.ubc.ca">Amirhossein Koochakian</a>
+<li> <a href="mailto:buli@cs.ubc.ca">Bu Li</a>
+<li> <a href="mailto:saiyue.lyu@ubc.ca">Saiyue Lyu</a>
+<li> <a href="mailto:minukma@student.ubc.ca">Minuk Ma</a>
+<li> <a href="mailto:mmoshtaq@student.ubc.ca">Mohammad Moshtaghifar</a>
+<li> <a href="mailto:cuibowen@student.ubc.ca">Bowen Cui</a>
+
+</UL>
+
+<P>
+  <b>TA Office Hours</b>:
+<p>
+
+<UL>
+<LI> Coming soon
+</UL>
+
+<P>
+
+<b><a href="https://docs.google.com/document/d/1UQn8da0z02M33rF5RLJ0aiKxiCPIuMH3eCSjHA-5nCQ/edit?usp=sharing">Frequently Answered Questions</a></b>
+<p>
+
+<b>Midterm date</b><BR>
+<UL>
+  <LI> TBD
+</UL>
+
+<BR><BR>
+<b>Synopsis</b>: We introduce basic principles and techniques in the fields of data mining and machine learning. These techniques are now running behind the scenes to discover patterns and make predictions in various applications in our daily lives. We will focus on many of the core data mining and machine learning technologies, with motivating applications from a variety of disciplines.
+<p>
+
+<b>Registration</b>: Undergraduate and graduate students from any department are welcome to take the course. Undergraduate students should enroll in CPSC 340 while graduate students should enroll in CPSC 540 (when it is offered; CPSC 540 also has an extra small project component). Below are more details on registration for each course:
+
+<UL>
+<LI> The majority of the seats in 340 are reserved for undergraduate computer science majors. For other students, <b><i>to enroll in the course you need to sign up for the wait list</i></b>. Note that all students on the wait list are typically accepted into the course. <b> If 340 becomes full then signing up for the waiting list is the only way to enroll in the course</b>. In previous years all students on the wait list were ultimately accepted into the course.
+</UL>
+
+<b>Prerequisites</b>:
+<UL>
+<LI> Basic algorithms and data structures (CPSC 221, or both of CPSC 260 and EECE 320 as well as one of CPSC 210, EECE 201, or EECE 309).
+<LI> Linear algebra (one of MATH 152, 221, or 223).
+<LI> Probability (one of STAT 241, STAT 251, ECON 325, ECON 327, MATH 302, STAT 302, or MATH 318).
+<LI> Multivariate calculus (one of MATH 200, 217, 226, 253, or 263).
+  </UL>
+Students who do not meet these requirements should consider taking CPSC 330 ("Applied Machine Learning").
+<p>
+
+<b>Textbook</b>: There is no required textbook for the class. A introductory book that covers many (but not all) the topics we will discuss is the <a href="http://aima.cs.berkeley.edu/">Artificial Intelligence</a> book of Rusell and Norvig (AI:AMA) or the <a href="http://artint.info/html/ArtInt.html">Artificial Intelligence</a> book of Poole and Mackworth (you may need these for other classes). More advanced books include <a href="https://web.stanford.edu/~hastie/ElemStatLearn/">The Elements of Statistical Learning</a> (ESL) by Hastie et al., Murphy's <a href="https://probml.github.io/pml-book/">Machine Learning: A Probabilistic Perspective</a> (ML:APP) which can be accessed through the library <a href="http://site.ebrary.com/lib/ubc/docDetail.action?docID=10597102">here</a>, and Bishop's <a href="https://www.microsoft.com/en-us/research/uploads/prod/2006/01/Bishop-Pattern-Recognition-and-Machine-Learning-2006.pdf">Pattern Recognition and Machine Learning</a> (PRML). For books with a bigger focus on data mining, see <a href="http://www-users.cs.umn.edu/~kumar/dmbook/index.php">Introduction to Data Mining</a> (IDM) and <a href="http://www.mmds.org/">Mining of Massive DataSets</a>.
+<p>
+
+  <b>Related Courses</b>:
+  The most related course is <a href="https://courses.students.ubc.ca/cs/courseschedule?pname=subjarea&tname=subj-course&dept=CPSC&course=330">CPSC 330: Applied Machine Learning</a>. This course has fewer prerequisities and covers some of the same material, but focuses more on applications rather than understanding ML ideas in depth. A discussion on the difference between CPSC 340 and similar courses in statistics  written by a former student (Geoff Roeder) is available <a href="https://www.cs.ubc.ca/~schmidtm/Courses/CPSCvsSTAT.txt">here</a> (this was written in 2016 so may be out of date).
+<p>
+
+<b>Grading (tentative)</b>:
+<UL>
+  <LI> 340: Assignments 30%, Midterm 20%, Final 50%.
+  <LI> 540: Assignments 25%, Midterm 15%, Final 40%, Project 20%.
+</UL>
+<p>
+
+<p>
+  <b>Assignments</b>:
+  There are a total of 6 written assignments for this course. Please follow the instructions <a href="homework/submissioninstructions.pdf">linked here</a> to submit your assignments.
+<p>
+
+
+
+<h3>List of topics</h3>
+
+We will roughly cover the following topics:
+<UL>
+<LI> Supervised learning with frequencies and distances.
+<LI> Data clustering, outlier detection, and association rules.
+<LI> Linear prediction, regularization, and kernels.
+<LI> Latent-factor models and collaborative filtering.
+<LI> Neural networks and deep learning.
+</UL>
+
+<h3>Lectures, Assignments, Related Readings, and Links</h3>
+
+<table width="100%" border="3" cellpadding="5">
+<tbody><tr align="left">
+<th>Date</th>
+<th>Slides</th>
+<th>Related Readings and Links</th>
+<th>Homework and Notes</th>
+</tr>
+
+<tr align="left">
+<td>Sep 9</td>
+<td> <a href="slides/L1.pdf">Motivation and Syllabus</a></a>
+<td> <a href="https://www.youtube.com/watch?v=OokV2AX4TKg">What is Machine Learning?</a>
+<a href="https://en.wikipedia.org/wiki/Machine_learning">Machine Learning</a><BR>
+<a href="http://www.economist.com/news/briefing/21650526-artificial-intelligence-scares-peopleexcessively-so-rise-machines">Rise of the Machines</a>
+<a href="https://www.thetalkingmachines.com/episodes/hello-world">Talking Machine Episode 1</a><BR>
+ <a href="https://mml-book.github.io/">Mathematics for Machine Learning</a>
+</td>
+<td>
+  <a href="https://www.students.cs.ubc.ca/~cs-340/homework/a1.pdf">Assignment 1 (pdf)</a><BR>
+  <a href="https://www.students.cs.ubc.ca/~cs-340/homework/a1_code_data.zip">Assignment 1 (tex/code/data)</a>
+</td>
+</tr>
+
+<tr align="left">
+<td>Sep 11</td>
+<td> <a href="slides/L2.pdf">Exploratory Data Analysis</a></a>
+<td> <a href="http://datagenetics.com/blog/april32016/index.html">Gotta Catch'em all</a> <a href="https://mathwithbaddrawings.com/2016/07/13/why-not-to-trust-statistics/">Why Not to Trust Statistics</a> <BR>
+<a href="http://guides.library.duke.edu/datavis/vis_types">Visualization Types</a> <a href="https://developers.google.com/chart/interactive/docs/gallery?hl=en">Google Chart Gallery</a>
+<a href="http://selection.datavisualization.ch/">Other Tools</a>
+</td>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Sep 14</td>
+<td> <a href="slides/L3.pdf">Decision Trees</a>
+<td> <a href="http://www.r2d3.us/visual-intro-to-machine-learning-part-1">A Visual Introduction to Machine Learning</a>,
+<a href="https://en.wikipedia.org/wiki/Decision_tree_learning">Decision Trees</a> <a href="https://en.wikipedia.org/wiki/Entropy_(information_theory)">Entropy</a> <a href="https://www.youtube.com/watch?v=Q_1M2JaijjQ">What is Big O Notation?</a><BR>
+AI:AMA 19.2-3, ESL: 9.2, ML:APP 16.2
+</td>
+<td>
+<a href="https://www.cs.ubc.ca/~schmidtm/Courses/Notes/bigO.pdf">Big-O Notes</a></td>
+</tr>
+
+<tr align="left">
+<td>Sep 16</td>
+<td> <a href="slides/L4.pdf"> Fundamentals of Learning </a>
+<td>
+<a href="https://www.youtube.com/watch?v=nKW8Ndu7Mjw">7 Steps of Machine Learning</a>
+<a href="https://en.wikipedia.org/wiki/Independent_and_identically_distributed_random_variables">IID</a> <a href="https://en.wikipedia.org/wiki/Cross-validation_(statistics)">Cross-validation</a> <a href="https://en.wikipedia.org/wiki/Bias%E2%80%93variance_tradeoff">Bias-variance</a>
+<a href="https://en.wikipedia.org/wiki/No_free_lunch_theorem">No Free Lunch</a><BR>
+AI:AMA 19.4-5, ESL 7.1-7.4, 7.10, ML:APP 1.4, 6.5</td>
+<td><a href="https://www.cs.ubc.ca/~schmidtm/Courses/Notes/notation.pdf">Course Notation Guide</a><BR>
+</td>
+</tr>
+
+<tr align="left">
+<td>Sep 18</td>
+<td> <a href="slides/L5.pdf"> Probabilistic Classifiers </a>
+<td>
+<a href="https://en.wikipedia.org/wiki/Conditional_probability">Conditional probability</a> (<a href="http://setosa.io/ev/conditional-probability/">demo</a>)
+<a href="https://en.wikipedia.org/wiki/Naive_Bayes_classifier">Naive Bayes</a> <a href="http://datagenetics.com/blog/december32011/index.html">Probabilities and Battleship</a>
+<BR>
+AI:AMA 12.6, ESL 4.3, ML:APP 2.2, 3.5, 4.1-4.2
+</td>
+<td>
+<BR>
+<a href="https://www.cs.ubc.ca/~schmidtm/Courses/Notes/probability.pdf">Probability Notes</a>
+<a href="https://www.cs.ubc.ca/~schmidtm/Courses/Notes/probabilitySlides.pdf">Probability Slides</a>
+</td>
+</tr>
+
+<tr align="left">
+<td>Sep 21</td>
+<td> <a href="slides/L6.pdf">Non-Parametric Models</a>
+<td>
+<a href="https://en.wikipedia.org/wiki/K-nearest_neighbors_algorithm">K-nearest neighbours</a>
+<a href="http://www.datagenetics.com/blog/january12012/index.html">Decision Theory for Darts</a>
+<a href="https://en.wikipedia.org/wiki/Norm_(mathematics)">Norms</a>
+<BR>
+AI:AMA 19.7, ESL 13.3, ML:APP 1.4</td>
+<td>
+  Assignment 1 due <br />
+  <a href="https://www.students.cs.ubc.ca/~cs-340/homework/a2.pdf">Assignment 2 (pdf)</a><BR>
+  <a href="https://www.students.cs.ubc.ca/~cs-340/homework/a2_code_data.zip">Assignment 2 (tex/code/data)</a>
+</td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Sep 23</td>
+<td> <a href="slides/L7.pdf">Ensemble Methods</a>
+<td>
+<a href="https://en.wikipedia.org/wiki/Ensemble_learning">Ensemble Methods</a>
+<a href="https://en.wikipedia.org/wiki/Random_forest">Random Forests</a>
+<a href="http://jmlr.org/papers/volume15/delgado14a/delgado14a.pdf">Empirical Study</a>
+<a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/BodyPartRecognition.pdf">Kinect</a><BR>
+AI:AMA 19.8, ESL: 7.11, 8.2, 15, 16.3, ML:APP 6.2.1, 16.2.5, 16.6
+<td>
+
+</td>
+</tr>
+
+<tr align="left">
+<td>Sep 25</td>
+<td> <a href="slides/L8.pdf">Clustering</a>
+<td>
+<a href="https://en.wikipedia.org/wiki/Cluster_analysis">Clustering</a>
+<a href="https://en.wikipedia.org/wiki/K-means_clustering">K-means clustering</a> (<a href="https://www.naftaliharris.com/blog/visualizing-k-means-clustering/">demo</a>)
+<a href="http://ilpubs.stanford.edu:8090/778/1/2006-13.pdf">K-Means++</a> (<a href="https://www.youtube.com/watch?v=BIQDlmZDuf8">demo</a>)<BR>
+IDM 8.1-8.2, ESL: 14.3
+</td>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Sep 28<br></td>
+<td> <a href="slides/L9.pdf">More Clustering</a></td>
+<td> <a href="https://en.wikipedia.org/wiki/DBSCAN">DBSCAN</a>
+(<a href="https://www.cs.ubc.ca/~schmidtm/Courses/Notes/dbscan.mov">video</a>,
+<a href="https://www.naftaliharris.com/blog/visualizing-dbscan-clustering/">demo</a>)
+<a href="https://en.wikipedia.org/wiki/Hierarchical_clustering">Hierarchical Clustering</a> <a href="https://en.wikipedia.org/wiki/Phylogenetic_tree">Phylogenetic Trees</a>
+<BR>
+IDM 8.4
+</td>
+<td></td>
+</tr>
+
+<tr align="left">
+<td>Sep 30<br></td>
+<td>No Class: National Day for Truth and Reconciliation</td>
+<td>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Oct 2<br></td>
+<td> <a href="slides/L10.pdf">Outlier Detection</a></td>
+<td> <a href="https://journals.plos.org/plosone/article?id=10.1371%2Fjournal.pone.0152173">Empirical Study</a><BR>IDM 8.3, ESL 14.3.12, ML:APP 25.5</td>
+<td> </td>
+</tr>
+
+<tr align="left">
+<td>Oct 5<br></td>
+<td> <a href="slides/L11.pdf">Least Squares</a></td>
+<td> <a href="http://datagenetics.com/blog/august12013/index.html">Linear Regression</a>
+(<a href="http://setosa.io/ev/ordinary-least-squares-regression/">demo</a>,
+<a href="https://www.cs.ubc.ca/~schmidtm/Courses/Notes/linear.mp4">2D data</a>, <a href="https://www.cs.ubc.ca/~schmidtm/Courses/Notes/linear2.mp4">2D video</a>)
+<a href="https://en.wikipedia.org/wiki/Ordinary_least_squares">Least Squares</a>
+<a href="https://www.youtube.com/playlist?list=PLZHQObOWTQDMsr9K-rj53DwVRMYO3t5Yr">Essence of Calculus</a> <a href="https://en.wikipedia.org/wiki/Partial_derivative">Partial Derivative</a> <a href="https://en.wikipedia.org/wiki/Gradient">Gradient</a><BR>
+ ESL 3.1-2, ML:APP 7.1-3, AI:AMA 19.6<BR>
+<td>
+  Assignment 2 due <br />
+  <a href="https://www.students.cs.ubc.ca/~cs-340/homework/a3.pdf">Assignment 3 (pdf)</a><BR>
+  <a href="https://www.students.cs.ubc.ca/~cs-340/homework/a3_code_data.zip">Assignment 3 (tex/code/data)</a>
+</td>
+</tr>
+
+<tr align="left">
+<td>Oct 7<br></td>
+<td><a href="slides/L12.pdf">Nonlinear Regression</a></td>
+<td>
+  <a href="https://www.quora.com/Why-should-one-learn-machine-learning-from-scratch-rather-than-just-learning-to-use-the-available-libraries">Why should one learn machine learning from scratch?</a>
+<a href="https://www.youtube.com/playlist?list=PLZHQObOWTQDPD3MizzM2xVFitgF8hE_ab">Essence of Linear Algebra</a>
+<a href="https://atmos.washington.edu/~dennis/MatrixCalculus.pdf">Matrix Differentiation</a>
+<a href="http://citeseerx.ist.psu.edu/viewdoc/download?doi=10.1.1.726.8764&rep=rep1&type=pdf">Fluid Simulation</a> (<a href="https://www.youtube.com/watch?v=kGB7Wd9CudA">video</a>)<BR>
+ESL 5.1<!Poly basis>, 6.3<!local regression>
+<td>
+    <a href="https://www.cs.ubc.ca/~schmidtm/Documents/2009_Notes_LinearAlgebra.pdf">Linear Algebra Notes</a><BR>
+  <a href="https://www.cs.ubc.ca/~schmidtm/Courses/Notes/linearQuadraticGradients.pdf">Linear/Quadratic Gradients</a><BR>
+</td>
+</tr>
+
+<tr align="left">
+<td>Oct 9<br></td>
+<td><a href="slides/L13.pdf">Gradient Descent</a></td>
+<td>
+  <a href="https://en.wikipedia.org/wiki/Gradient_descent">Gradient Descent</a> <a href="https://en.wikipedia.org/wiki/Convex_function">Convex Functions</a>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Oct 12<br></td>
+<td>No Class: Thanksgiving</td>
+<td>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Oct 14<br></td>
+<td><a href="slides/L14.pdf">Robust Regression</a></td>
+<td>
+ML:APP 7.4<!robust>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Oct 16<br></td>
+<td><a href="slides/L15.pdf">Feature Selection </a></td>
+<td>
+<a href="https://en.wikipedia.org/wiki/Genome-wide_association_study">Genome-Wide Association Studies</a>
+<a href="https://en.wikipedia.org/wiki/Akaike_information_criterion">AIC</a>, <a href="https://en.wikipedia.org/wiki/Bayesian_information_criterion">BIC</a><BR>
+ESL 3.3<!subset select> <!6.7 RBF>, 7.5-7<!AIC-BIC>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Oct 19<br></td>
+<td><a href="slides/L16.pdf">Regularization</a></td>
+<td>
+  ESL 3.4., ML:APP 7.5, AI:AMA 19.4
+<td>
+  Assignment 3 due
+</td>
+</tr>
+
+<tr align="left">
+<td>Oct 21<br></td>
+<td><a href="slides/L17.pdf">More Regularization</a></td>
+<td>
+<a href="https://www.cs.ubc.ca/~schmidtm/Courses/Notes/rbf.mp4">RBF video</a> <a href="https://www.cs.ubc.ca/~schmidtm/Courses/Notes/rbf2.mp4">RBF and Regularization video</a><BR>
+ESL 6.7<!RBF>, ML:APP 13.3-4
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Oct 23<br></td>
+<td><a href="slides/L18.pdf">Linear Classifiers</a></td>
+<td>
+<a href="https://en.wikipedia.org/wiki/Perceptron">Perceptron</a><BR>
+ESL 4.5<!perceptron/SVM>, ML:APP 8.5<!perceptron>
+<td>
+  <a href="https://www.students.cs.ubc.ca/~cs-340/homework/a4.pdf">Assignment 4 (pdf)</a><BR>
+  <a href="https://www.students.cs.ubc.ca/~cs-340/homework/a4_code_data.zip">Assignment 4 (tex/code/data)</a>
+</td>
+</tr>
+
+<tr align="left">
+<td>Oct 26<br></td>
+<td><a href="slides/L19.pdf">More Linear Classifiers</a></td>
+<td>
+  <a href="https://en.wikipedia.org/wiki/Support_vector_machine">Support Vector Machines</a><BR>
+ESL 4.4, 12.1-2, ML:APP 8.1-3, 9.5 14.5, AI:AMA 19.6
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Oct 28<br></td>
+<td><a href="slides/L20.pdf">Feature Engineering</a></td>
+<td>
+  <a href="http://static.googleusercontent.com/media/research.google.com/en//pubs/archive/36955.pdf">Gmail Priority Inbox</a>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Oct 30<br></td>
+<td><a href="slides/L21.pdf">Kernel Trick</a></td>
+<td>
+  ESL 12.3, ML:APP 14.1-4
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Nov 2<br></td>
+<td><a href="slides/L22.pdf">Stochastic Gradient</a></td>
+<td>
+  <a href="https://en.wikipedia.org/wiki/Stochastic_gradient_descent">Stochastic Gradient Descent</a>, <a href="https://www.cs.ubc.ca/~schmidtm/Documents/2022_DLRL_Optim.pdf">Theory and Practice</a><BR>ML:APP 8.5
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Nov 4<br></td>
+<td><a href="slides/L23.pdf">Boosting, Start of MLE</a></td>
+<td>
+  <a href="https://en.wikipedia.org/wiki/AdaBoost">AdaBoost</a> (<a href="https://www.cs.ubc.ca/~schmidtm/Courses/Notes/adaBoost.mp4">video</a>) <a href="https://xgboost.readthedocs.io/en/latest/tutorials/model.html">XGBoost</a> (<a href="https://www.cs.ubc.ca/~schmidtm/Courses/Notes/regressionBoost.mp4">video</a>)<BR>
+ML:APP 16.4
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Nov 6<br></td>
+<td><a href="slides/L24.pdf">MLE and MAP</a></td>
+<td>
+  <a href="https://en.wikipedia.org/wiki/Maximum_likelihood_estimation">Maximum Likelihood Estimation</a><BR>
+ML:APP 9.3-4<!MAP>
+<td>
+  <a href="https://www.students.cs.ubc.ca/~cs-340/homework/a5.pdf">Assignment 5 (pdf)</a><BR>
+  <a href="https://www.students.cs.ubc.ca/~cs-340/homework/a5_code_data.zip">Assignment 5 (tex/code/data)</a>
+</td>
+</tr>
+
+<tr align="left">
+<td>Nov 9<br></td>
+<td>No Class: Midterm Break</td>
+<td>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Nov 11<br></td>
+<td>No Class: Midterm Break</td>
+<td>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Nov 13<br></td>
+<td><a href="slides/L25.pdf">PCA</a></td>
+<td>
+  <a href="https://en.wikipedia.org/wiki/Principal_component_analysis">Principal Component Analysis</a><BR> ESL 14.5, IDM B.1, ML:APP 12.2
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Nov 16<br></td>
+<td><a href="slides/L26.pdf">More PCA</a></td>
+<td>
+  <a href="https://stats.stackexchange.com/questions/2691/making-sense-of-principal-component-analysis-eigenvectors-eigenvalues">Making Sense of PCA</a>
+<a href="https://en.wikipedia.org/wiki/Singular_value_decomposition">SVD</a> <a href="https://en.wikipedia.org/wiki/Eigenface">Eigenfaces</a>
+<td>
+  <a href="https://www.cs.ubc.ca/~schmidtm/Courses/Notes/max.pdf">Max and Argmax Notes</a><BR>
+</td>
+</tr>
+
+<tr align="left">
+<td>Nov 18<br></td>
+<td><a href="slides/L27.pdf">Sparse Matrix Factorization</a></td>
+<td>
+  <a href="https://en.wikipedia.org/wiki/Non-negative_matrix_factorization">Non-Negative Matrix Factorization</a> (<a href="http://www.nature.com/nature/journal/v401/n6755/abs/401788a0.html">original</a> - access from UBC)
+<BR>ESL 14.6, ML: APP 13.8
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Nov 20<br></td>
+<td><a href="slides/L28.pdf">Recommender Systems & MDS</a></td>
+<td>
+<a href="https://en.wikipedia.org/wiki/Recommender_system">Recommender Systems</a> <a href="https://en.wikipedia.org/wiki/Netflix_Prize">Netflix Prize</a>
+<td>
+  <a href="https://www.students.cs.ubc.ca/~cs-340/homework/a6.pdf">Assignment 6 (pdf)</a><BR>
+  <a href="https://www.students.cs.ubc.ca/~cs-340/homework/a6_code_data.zip">Assignment 6 (tex/code/data)</a>
+</td>
+</tr>
+
+<tr align="left">
+<td>Nov 23<br></td>
+<td><a href="slides/L29.pdf">Neural Networks</a></td>
+<td>
+<a href="https://www.youtube.com/watch?v=bHvf7Tagt18">Google Video</a> <a href="https://www.youtube.com/watch?v=aircAruvnKk">What is a Neural Network?</a> <a href="https://jalammar.github.io/visual-interactive-guide-basics-neural-networks">Interactive Guide</a><BR>
+ML:APP 16.5, ESL 11.1-4, AI:AMA 21.1</td>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Nov 25<br></td>
+<td><a href="slides/L30.pdf">Deep Learning</a></td>
+<td>
+<a href="http://fortune.com/ai-artificial-intelligence-deep-machine-learning/">Fortune Article</a> <a href="https://github.com/ChristosChristofidis/awesome-deep-learning">Deep Learning References</a>
+<a href="https://www.youtube.com/watch?v=Qi1Yry33TQE&feature=youtu.be&t=3m">Alchemy</a>
+<BR> ML:APP 28.3, ESL 11.5, AI:AMA 21.2 and 21.4-5</td>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Nov 27<br></td>
+<td><a href="slides/L31.pdf">Deep Learning</a></td>
+<td>
+<a href="https://youtu.be/KuXjwB4LzSA">But what is a convolution?</a>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Nov 30<br></td>
+<td><a href="slides/L32.pdf">Convolutions</a></td>
+<td>
+<a href="https://en.wikipedia.org/wiki/Convolutional_neural_network">Convolutional Neural Networks</a><BR>ML:APP 28.4, ESL 11.7, AI:AMA 21.3
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Dec 2<br></td>
+<td><a href="slides/L33.pdf">CNNs</a></td>
+<td>
+<a href="https://en.wikipedia.org/wiki/Convolutional_neural_network">Convolutional Neural Networks</a><BR>ML:APP 28.4, ESL 11.7, AI:AMA 21.3
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td>Dec 4<br></td>
+<td><a href="slides/L34.pdf">More CNNs and Conclusion</a></td>
+<td>
+<a href="https://en.wikipedia.org/wiki/Convolutional_neural_network">Convolutional Neural Networks</a><BR>ML:APP 28.4, ESL 11.7, AI:AMA 21.3
+<td>
+  Assignment 6 due
+</td>
+</tr>
+
+<tr align="left">
+<td>Dec 7<br></td>
+<td><a href="slides/L35.pdf">Guest Lecture</a></td>
+<td>
+<td>
+</td>
+</tr>
+
+<tr align="left">
+<td><b>Final</b><br></td>
+<td><b>TBD</b>
+<td>
+<td>
+</td>
+</tr>
+
+</table>
+
+<h3>Mike's Demos</h3>
+In semesters where Mike Gelbart taught the course, he included Jupyter notebooks associated with most lectures. These notebooks are available <a href="https://github.com/mgelbart/cpsc340notebooks">here</a> (note that the lecture numbers may not exactly match the current semester's course).
+
+<h3>Future Homeworks and Lectures</h3>
+It is possible to search for and potentially find future homeworks and lectures from previous runnings of the course, however, be aware that both of these can change from year to year and that you are responsible for this year's materials. 
+
+
+<h3>Related courses that have online notes</h3>
+
+
+<UL>
+<LI> <a href="http://webdocs.cs.ualberta.ca/~dale/cmput466/w06/notes.html">Introduction to Machine Learning</a> (Alberta)
+<LI> <a href="http://people.eecs.berkeley.edu/~jordan/courses/294-fall09/">Practical Machine Learning</a> (Berkeley)
+<LI> <a href="http://ocw.mit.edu/courses/electrical-engineering-and-computer-science/6-867-machine-learning-fall-2006/lecture-notes/">Machine Learning</a> (MIT)
+<LI> <a href="http://www.cs.cmu.edu/~epxing/Class/10701/lecture.html">Machine Learning</a> (CMU)
+<LI> <a href="http://ciml.info">Course in Machine Learning</a> (Maryland)
+<LI> <a href="http://webdocs.cs.ualberta.ca/~zaiane/courses/cmput695/F07/695Schedule.html">Principals of Knowledge Discovery in Data</a> (Alberta)
+<LI> <a href="http://www.stat.cmu.edu/~ryantibs/datamining/">Data Mining</a> (CMU)
+</UL>
+
+<h3>Academic Integrity Policy</h3>
+
+<p>Academic integrity is a commitment to upholding the values of honesty, respect, integrity, and accountability in academic work. It is foundational to teaching and learning and is a shared value and commitment of all members of the UBC community. At the most basic level, this means submitting only original work done by you and acknowledging all sources of information or ideas and attributing them to others as required. This also means you should not attempt to gain an unfair academic advantage or benefit, nor should you help others do the same.</p>
+
+
+<h4>Use of AI tools</h4>
+
+<p>Students are strongly encouraged to attempt all assignments on their own. For any assignments where AI tools were used by the student, the student must declare:</p>
+
+<ul>
+  <li>which AI tools, if any, were used</li>
+  <li>which parts of the assignment they were used for.</li>
+</ul>
+
+<p>Regardless of whether or how AI tools were used, students are responsible for the accuracy, quality, and understanding of everything they submit, and should be prepared to explain the reasoning, code, or analysis represented in their work if asked.</p>
+
+<p>The midterm and final exam for this course will be paper-based; no AI use is permitted for these assessments.</p>
+
+<h4>Academic misconduct</h4>
+
+<p>Violations of academic integrity (i.e., academic misconduct) may lead to serious consequences. For more details, please see UBC's <a href="https://academicintegrity.ubc.ca/">Academic Integrity website</a> and the <a href="https://vancouver.calendar.ubc.ca/campus-wide-policies-and-regulations/student-conduct-and-discipline/discipline-academic-misconduct">Academic Calendar Statement on Academic Misconduct</a>.</p>
+
+<HR>
+<BR>
+
+</font>
+
+<script>
+/*
+ * Hide lecture slides and homework links until the lecture date.
+ * 
+ * Testing: Add ?testdate=YYYY-MM-DD to the URL to simulate a different date.
+ * Example: index.html?testdate=2026-09-09 shows content as of Sep 9, 2026
+ *          index.html?testdate=2026-12-15 shows all content (after term ends)
+ */
+(function() {
+  // Parse date from text like "Sep 9", "Oct 14", "Nov 25", "Dec 7"
+  function parseRowDate(text, year) {
+    var months = {
+      'Jan': 0, 'Feb': 1, 'Mar': 2, 'Apr': 3, 'May': 4, 'Jun': 5,
+      'Jul': 6, 'Aug': 7, 'Sep': 8, 'Oct': 9, 'Nov': 10, 'Dec': 11
+    };
+    var match = text.match(/([A-Za-z]{3})\s*(\d{1,2})/);
+    if (match) {
+      var month = months[match[1]];
+      var day = parseInt(match[2], 10);
+      if (month !== undefined) {
+        return new Date(year, month, day);
+      }
+    }
+    return null;
+  }
+
+  // Get current date, or test date from URL parameter
+  function getCurrentDate() {
+    var params = new URLSearchParams(window.location.search);
+    var testDate = params.get('testdate');
+    if (testDate) {
+      var d = new Date(testDate + 'T00:00:00');
+      if (!isNaN(d.getTime())) {
+        console.log('Using test date:', testDate);
+        return d;
+      }
+    }
+    return new Date();
+  }
+
+  var today = getCurrentDate();
+  // Use 2026 for W1 term (Sep-Dec 2026)
+  var year = 2026;
+
+  // Find all table rows and add 'future-content' class to rows with future dates
+  var rows = document.querySelectorAll('table tr');
+  rows.forEach(function(row) {
+    var firstCell = row.querySelector('td');
+    if (firstCell) {
+      var dateText = firstCell.textContent.trim();
+      var rowDate = parseRowDate(dateText, year);
+      if (rowDate && rowDate > today) {
+        row.classList.add('future-content');
+      }
+    }
+  });
+})();
+</script>
+</html>
+

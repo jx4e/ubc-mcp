@@ -147,15 +147,19 @@ def _due_within(due_at: str | None, *, days: int) -> bool:
     return now <= due <= now + timedelta(days=days)
 
 
-async def whats_due(client, *, days: int = 14, full: bool = False) -> list[dict]:
+async def whats_due(
+    client, *, days: int = 14, full: bool = False, listing: list[dict] | None = None
+) -> list[dict]:
     """Unsubmitted work due in the next `days`, across every active course.
 
     Exists because this is the question worth asking most often and costs N+1
     round-trips otherwise: one call to list courses, then one per course. The
     fan-out is concurrent and a single failing course is skipped rather than
-    losing the rest.
+    losing the rest. A caller that already holds the course listing (the
+    cross-source digest) passes it in to save the round-trip.
     """
-    listing = await courses(client)
+    if listing is None:
+        listing = await courses(client)
     if not listing:
         return []
 
