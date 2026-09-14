@@ -26,6 +26,11 @@ from .auth.stores import (
 from .auth.targets import TARGETS, get_target
 from .canvas import tools as canvas_tools
 from .canvas.client import CanvasClient
+from . import digest
+from .sites import tools as site_tools
+from .sites.dates import Term
+from .sites.errors import SiteError
+from .sites.fetch import SiteFetcher
 
 server = MCPServer(
     name="ubc",
@@ -261,18 +266,51 @@ async def ubc_canvas_modules(
         return str(exc)
 
 
-@server.tool(name="ubc_canvas_whats_due")
-async def ubc_canvas_whats_due(
+@server.tool(name="ubc_whats_due")
+async def ubc_whats_due(
     days: int = 14, full: bool = False, ctx: Context | None = None
-) -> list[dict] | str:
-    """Unsubmitted work due in the next `days`, across every active course,
-    sorted by due date."""
+) -> dict | str:
+    """Work due in the next `days` across every active course, from two
+    sources: unsubmitted Canvas assignments, plus deadlines and exams read from
+    the course websites of courses that keep coursework off Canvas (CPSC 340,
+    CPSC 424, STAT 302). One list sorted by date; each row says its `source`.
+    Site rows give a date but no time and cannot know whether you submitted.
+    `unavailable` names any course website that could not be read — check it
+    before concluding nothing is due for that course.
+    """
+    fetcher = SiteFetcher()
     try:
         return await with_canvas(
-            ctx, lambda c: canvas_tools.whats_due(c, days=days, full=full)
+            ctx, lambda c: digest.whats_due(c, fetcher, days=days, full=full)
         )
-    except UbcAuthError as exc:
+    except (UbcAuthError, SiteError) as exc:
         return str(exc)
+    finally:
+        await fetcher.aclose()
+
+
+@server.tool(name="ubc_course_schedule")
+async def ubc_course_schedule(
+    course: str, kind: str | None = None, term: str | None = None
+) -> list[dict] | str:
+    """Everything a course's public website says about the term, sorted by
+    date: lectures with slides and readings, assignment releases and
+    deadlines, exams, and notes. For courses that keep coursework off Canvas
+    (CPSC 340, CPSC 424, STAT 302). No sign-in needed. `course` accepts
+    "CPSC 340" or "cpsc340"; `kind` filters to one of lecture, release, due,
+    exam, note; `term` like "2026W1" defaults to the current term.
+    """
+    try:
+        parsed_term = Term.from_code(term) if term else None
+    except ValueError:
+        return f"Unknown term '{term}'. Use a code like 2026W1."
+    fetcher = SiteFetcher()
+    try:
+        return await site_tools.schedule(fetcher, course, kind=kind, term=parsed_term)
+    except (SiteError, UbcAuthError) as exc:
+        return str(exc)
+    finally:
+        await fetcher.aclose()
 
 
 def main() -> None:
