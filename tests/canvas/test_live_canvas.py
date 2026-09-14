@@ -157,14 +157,25 @@ async def test_real_assignment_grade_announcement_and_module_shapes():
         for raw in raw_grades:
             assert "grades" in raw, (
                 "Canvas's real enrollment object has no `grades` sub-object, "
-                "which shape.course_grade assumes exists — run "
+                "which shape.course_grade reads — run "
                 "_dev/capture_canvas.py and correct shape.py"
             )
-            assert "current_score" in raw["grades"], (
-                "Canvas's real enrollment `grades` sub-object has no "
-                "`current_score`, which shape.course_grade assumes exists — "
-                "run _dev/capture_canvas.py and correct shape.py"
+            grades = raw["grades"]
+            assert isinstance(grades, dict), (
+                f"Canvas's real enrollment `grades` is {type(grades).__name__}, "
+                "not the object shape.course_grade reads — correct shape.py"
             )
+            # `current_score` is optional, not guaranteed: a former/completed
+            # course's grades block carries only `html_url` and none of the
+            # score keys. shape.course_grade reads it with .get(), so this must
+            # not require presence — but when a score IS there, shape must
+            # surface exactly it rather than silently dropping it.
+            shaped = shape.course_grade(raw)
+            if "current_score" in grades:
+                assert shaped["current_score"] == grades["current_score"], (
+                    "shape.course_grade did not surface the enrollment's real "
+                    "current_score — correct shape.py"
+                )
 
         # -- announcements ----------------------------------------------
         # Reaching this line at all is the proof that context_codes[]

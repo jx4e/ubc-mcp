@@ -45,6 +45,15 @@ class CanvasClient:
 
     async def _send(self, url: str, params: dict[str, Any]) -> httpx.Response:
         client = self._http()
+        # The stored session is the single source of truth for auth. Canvas
+        # sends Set-Cookie on its responses, which httpx accumulates in this
+        # reused client's own jar; on the next request httpx pre-fills the
+        # Cookie header from that jar, and set_cookie_header will NOT then
+        # overwrite an existing header — so canvas_session, the auth cookie,
+        # gets silently dropped and every call after the first 401s. Clearing
+        # the jar before each request guarantees we send exactly the stored
+        # session cookies, while still reusing the connection pool.
+        client.cookies.clear()
         # Attach cookies via the jar rather than the deprecated per-request
         # `cookies=`; this is the same mechanism httpx itself uses internally,
         # and it applies per-domain scoping so the identity-provider and Duo
