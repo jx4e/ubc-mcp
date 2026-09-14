@@ -25,7 +25,6 @@ adding a `ServiceTarget` record, not new authentication code.
 | `ubc_canvas_grades(course_id=None)` | Coursework scores — **not official grades** |
 | `ubc_canvas_announcements(course_id=None, since_days=14)` | Recent announcements |
 | `ubc_canvas_modules(course_id)` | Modules and their items |
-| `ubc_canvas_whats_due(days=14)` | Unsubmitted work due soon, across all courses |
 
 Every tool signs you in automatically if needed, and takes `full=True` to
 return Canvas's untrimmed JSON instead of the summarised fields.
@@ -47,6 +46,33 @@ into `_dev/fixtures/canvas/` (gitignored), then correct `shape.py` and the
 fixtures in `tests/canvas/` wherever they disagree. The live test in
 `tests/canvas/test_live_canvas.py` checks the same thing against Canvas
 directly — see "Development" below.
+
+## Course websites
+
+Some courses keep their coursework off Canvas, on the instructor's own
+website. For those, Canvas says nothing is due — which reads as "nothing is
+due". These tools read the sites directly. They are public pages, so no
+sign-in is involved.
+
+| Tool | What it does |
+|---|---|
+| `ubc_whats_due(days=14)` | Everything due soon: unsubmitted Canvas work **and** course-site deadlines and exams, one list sorted by date |
+| `ubc_course_schedule(course, kind=None, term=None)` | A course site's whole term: lectures with slides and readings, assignment releases and deadlines, exams, notes |
+
+Sites read today: CPSC 340, CPSC 424, STAT 302. Each has its own parser in
+`src/ubc_mcp/sites/`, written against the page as captured on 2026-09-13
+(`tests/sites/fixtures/`). Three sites, three layouts, one output shape — so
+adding a course is one parser module and one registry entry.
+
+**Site rows give a date, not a time, and cannot know whether you submitted.**
+`ubc_whats_due` marks each row with its `source` and returns an `unavailable`
+list naming any site it could not read. Check that list before concluding a
+course has nothing due.
+
+**Parsers rot.** When an instructor restructures a page, that course's parser
+raises rather than returning an empty list, and `ubc_whats_due` reports it
+under `unavailable`. `UBC_LIVE_TESTS=1 uv run pytest tests/sites/test_live_sites.py`
+checks all three against the real pages; it needs the network and nothing else.
 
 ## Known limitations
 
@@ -147,6 +173,7 @@ uv sync --extra dev                              # installs pytest for the comma
 uv run pytest                                    # unit tests, no network
 UBC_LIVE_TESTS=1 uv run pytest tests/test_live.py -v -s                 # real CWL + Duo
 UBC_LIVE_TESTS=1 uv run pytest tests/canvas/test_live_canvas.py -v -s   # real Canvas API
+UBC_LIVE_TESTS=1 uv run pytest tests/sites/test_live_sites.py -v        # real course sites, no sign-in
 ```
 
 The live tests in `tests/test_live.py` and `tests/canvas/test_live_canvas.py`
@@ -171,6 +198,7 @@ no visible way to proceed. There are two ways to run them:
 
 Auth design: `docs/superpowers/specs/2026-08-31-cwl-auth-design.md`
 Canvas design: `docs/superpowers/specs/2026-09-09-canvas-module-design.md`
+Course sites design: `docs/superpowers/specs/2026-09-13-course-sites-design.md`
 Discovery notes: `_dev/FINDINGS.md`
 
 ## Scope
