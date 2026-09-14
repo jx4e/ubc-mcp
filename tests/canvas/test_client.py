@@ -172,3 +172,32 @@ async def test_paginate_does_not_resend_params_to_the_next_url():
         await CanvasClient(_session(), client=c).paginate("/api/v1/courses", enrollment_state="active")
     assert "enrollment_state=active" in seen[0]
     assert seen[1] == "https://canvas.ubc.ca/api/v1/courses?page=2&per_page=100"
+
+
+async def test_reused_client_keeps_sending_canvas_session_after_a_response_sets_cookies():
+    """Canvas returns Set-Cookie on its responses. httpx stores those in the
+    reused client's jar; on the next request they pre-fill the Cookie header,
+    and httpx's set_cookie_header then will not overwrite it — silently
+    dropping the manually-attached canvas_session. Every call after the first
+    would 401. This is the live-test failure where courses() worked but the
+    very next whats_due() got SessionExpired."""
+    seen = []
+
+    def handler(request):
+        cookie = request.headers.get("cookie", "")
+        seen.append(cookie)
+        if "canvas_session=CANVAS-VALUE" not in cookie:
+            return httpx.Response(401, json={"errors": []})
+        resp = httpx.Response(200, json={"ok": True})
+        resp.headers["set-cookie"] = "_csrf_token=ROTATED; Path=/"
+        return resp
+
+    session = _session([
+        _cookie("canvas_session", "CANVAS-VALUE"),
+        _cookie("_csrf_token", "ORIGINAL"),
+    ])
+    async with _client(handler) as c:
+        client = CanvasClient(session, client=c)
+        await client.get("/api/v1/courses")
+        await client.get("/api/v1/courses")  # must not 401
+    assert all("canvas_session=CANVAS-VALUE" in cookie for cookie in seen)
