@@ -96,6 +96,17 @@ def test_course_grade_tolerates_an_enrollment_with_no_grades_block():
     assert got == {"course_id": 1, "current_score": None, "current_grade": None}
 
 
+def test_course_grade_tolerates_a_grades_block_with_only_an_html_url():
+    """A real shape from Canvas: a former/completed course's enrollment carries
+    a `grades` object that holds only `html_url`, with none of the score keys.
+    shape.course_grade must read the scores as absent, not raise — this is the
+    case the live Canvas test hit on the '[Former Version]' course."""
+    raw = {"course_id": 2, "grades": {"html_url": "https://canvas.ubc.ca/x"}}
+    assert shape.course_grade(raw) == {
+        "course_id": 2, "current_score": None, "current_grade": None,
+    }
+
+
 def test_announcement_strips_html_from_the_message():
     raw = {
         "id": 3,
