@@ -98,6 +98,7 @@ async def perform_cwl_login(
         return  # Duo trust cookie was still valid; no push was sent
 
     await say(PUSH_SENT_MESSAGE)
+    trusted = False
     deadline = monotonic() + duo_timeout
     while monotonic() < deadline:
         if target.is_authenticated(page.url):
@@ -110,10 +111,17 @@ async def perform_cwl_login(
                 "own browser to reset the Duo prompt, then try again."
             )
 
-        if (trust_sel := await _any_visible(page, DUO_TRUST_SELECTORS)) is not None:
+        if not trusted and (trust_sel := await _any_visible(page, DUO_TRUST_SELECTORS)) is not None:
             await say("Approved. Remembering this device.")
             await page.click(trust_sel)
-            return
+            trusted = True
+            # Do NOT return here. Clicking "trust this device" only starts the
+            # redirect chain back through the IdP to Canvas; Canvas sets the
+            # authenticated session cookie (and Duo sets its device-trust
+            # cookie) partway through that chain. Returning now would let the
+            # caller capture storage_state while the page is still on Duo,
+            # saving a pre-login session that 401s on the first API call. Keep
+            # polling until the URL lands back on an authenticated Canvas page.
 
         await sleep(poll_interval)
 

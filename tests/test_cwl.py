@@ -107,13 +107,14 @@ async def test_push_then_approval_then_trust_button():
         start_url=IDP_URL,
         on_submit=DUO_URL,
         visible=["#trust-browser-button"],
-        url_after_polls={3: DUO_URL},
+        url_after_polls={3: CANVAS_URL},  # trust click redirects back to Canvas
     )
     sleep, monotonic = make_clock(page)
     report = Recorder()
     await perform_cwl_login(page, CANVAS, CREDS, report, sleep=sleep, monotonic=monotonic)
     assert "#trust-browser-button" in page.clicked
     assert any("phone" in s.lower() for s in report.statuses)
+    assert CANVAS.is_authenticated(page.url)
 
 
 async def test_approval_without_trust_prompt_still_succeeds():
@@ -183,3 +184,23 @@ async def test_credentials_rejected_message_has_no_password():
         await perform_cwl_login(page, CANVAS, CREDS, None, sleep=sleep, monotonic=monotonic,
                                 reject_timeout=5.0)
     assert "hunter2" not in str(exc.value)
+
+
+async def test_trust_click_waits_for_return_to_canvas():
+    """After clicking Duo's trust button the flow must keep waiting until the
+    browser has redirected back to an authenticated Canvas page. Returning
+    while still on Duo means storage_state is captured before Canvas sets the
+    authenticated session cookie, and the saved session then 401s — the exact
+    failure the live Canvas test hit."""
+    page = FakePage(
+        start_url=IDP_URL,
+        on_submit=DUO_URL,
+        visible=["#trust-browser-button"],
+        url_after_polls={4: CANVAS_URL},  # the post-Duo redirect lands later
+    )
+    sleep, monotonic = make_clock(page)
+    await perform_cwl_login(page, CANVAS, CREDS, None, sleep=sleep, monotonic=monotonic)
+    assert "#trust-browser-button" in page.clicked
+    assert CANVAS.is_authenticated(page.url), (
+        "flow returned while still on Duo, before the session was authenticated"
+    )
