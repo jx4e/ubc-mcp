@@ -13,8 +13,9 @@ CWL single sign-on with Duo, exposed as three MCP tools:
 | `ubc_auth_status()` | Which services have a saved session, and the Duo trust window. |
 | `ubc_logout(service=None, forget_password=False)` | Deletes saved sessions, optionally the stored password. |
 
-Canvas is the only service wired up so far. Adding Workday or SSC means
-adding a `ServiceTarget` record, not new authentication code.
+Canvas is the only CWL service wired up so far; Piazza signs in through it
+(see "Piazza" below). Adding Workday or SSC means adding a `ServiceTarget`
+record, not new authentication code.
 
 ## Canvas
 
@@ -73,6 +74,40 @@ course has nothing due.
 raises rather than returning an empty list, and `ubc_whats_due` reports it
 under `unavailable`. `UBC_LIVE_TESTS=1 uv run pytest tests/sites/test_live_sites.py`
 checks all three against the real pages; it needs the network and nothing else.
+
+## Piazza
+
+| Tool | What it does |
+|---|---|
+| `ubc_piazza_classes(current_only=True)` | Your Piazza classes, this term's by default |
+| `ubc_piazza_feed(course, unread_only=False, since_days=7, limit=30)` | Recent posts, pinned first, then newest |
+| `ubc_piazza_post(course, number)` | One post with its instructor and student answers and follow-ups |
+| `ubc_piazza_search(course, query)` | Search a course's posts |
+
+`course` takes "CPSC 340", "cpsc340" or a Canvas course code. Every tool
+takes `full=True` for Piazza's untrimmed JSON.
+
+**No Piazza password.** UBC students reach Piazza through a link in Canvas,
+and these tools do the same: they ask Canvas for that link's launch and
+replay it in plain HTTP (no browser, no Duo). One launch signs in to every
+Piazza class you belong to, including ones not linked from Canvas, and lasts
+about two weeks, after which the next Piazza tool relaunches by itself. It
+needs at least one current Canvas course with a Piazza tab.
+
+**Reading a post marks it read.** `ubc_piazza_post` fetches the post the
+way Piazza's own page does, so Piazza records it as read. Nothing else is
+written: the client refuses every Piazza API method outside a fixed
+read-only list.
+
+**Shaped output leaves out names.** Posts can be anonymous to classmates, so
+trimmed results carry no author names or ids. `full=True` returns Piazza's
+raw objects, which do include them.
+
+**Piazza's API is internal and undocumented.** The launch and the calls were
+checked against the real service on 2026-09-27 (`_dev/FINDINGS.md`);
+`UBC_LIVE_TESTS=1 uv run pytest tests/piazza/test_live_piazza.py -v -s`
+re-checks them, and `_dev/discover_piazza.py` walks the launch in a browser
+if it breaks.
 
 ## Known limitations
 
@@ -184,6 +219,7 @@ see "The sign-in link isn't always kept out of the model's view" above.)
 |---|---|---|
 | `~/.ubc-mcp/credentials.json` | CWL username and password, **plaintext** | `0600` |
 | `~/.ubc-mcp/sessions/<user>/<service>.json` | Session cookies and the Duo trust cookie | `0600` |
+| `~/.ubc-mcp/sessions/<user>/piazza.json` | Piazza session cookies, from the Canvas launch | `0600` |
 
 **The password is stored in plaintext.** This is deliberate. Without an OS
 keystore, a decryption key would have to sit on the same disk as the
@@ -205,6 +241,7 @@ uv run pytest                                    # unit tests, no network
 UBC_LIVE_TESTS=1 uv run pytest tests/test_live.py -v -s                 # real CWL + Duo
 UBC_LIVE_TESTS=1 uv run pytest tests/canvas/test_live_canvas.py -v -s   # real Canvas API
 UBC_LIVE_TESTS=1 uv run pytest tests/sites/test_live_sites.py -v        # real course sites, no sign-in
+UBC_LIVE_TESTS=1 uv run pytest tests/piazza/test_live_piazza.py -v -s   # real Piazza, via your saved Canvas session
 ```
 
 The live tests in `tests/test_live.py` and `tests/canvas/test_live_canvas.py`
@@ -230,6 +267,7 @@ no visible way to proceed. There are two ways to run them:
 Auth design: `docs/superpowers/specs/2026-08-31-cwl-auth-design.md`
 Canvas design: `docs/superpowers/specs/2026-09-09-canvas-module-design.md`
 Course sites design: `docs/superpowers/specs/2026-09-13-course-sites-design.md`
+Piazza design: `docs/superpowers/specs/2026-09-27-piazza-design.md`
 Discovery notes: `_dev/FINDINGS.md`
 
 ## Scope
