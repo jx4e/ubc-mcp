@@ -164,3 +164,79 @@ and never scrape HTML. No browser is needed after login.
 Caveat for anything beyond reads: Canvas requires the `_csrf_token` cookie
 echoed as an `X-CSRF-Token` header for non-GET requests. Read-only access needs
 only GETs, so this does not arise yet — and the project is read-only by design.
+
+# Piazza discovery findings
+
+Captured 2026-09-27 with the account owner's saved Canvas session, via
+`_dev/discover_piazza.py` (browser) and a throwaway plain-HTTP replay of the
+same launch. Raw capture in `_dev/fixtures/piazza/` (gitignored). No Piazza
+password was used: UBC students reach Piazza only through Canvas.
+
+## How Piazza is attached to Canvas
+
+Piazza is an LTI 1.1 tool installed once at the account level (tool id
+`201`) and appears as a course tab with id `context_external_tool_201` and
+label "Piazza". Two of seven active courses had it (CPSC 340, STAT 302).
+Find it through `GET /api/v1/courses/:id/tabs`, which students may call.
+
+## The launch: works without a browser
+
+A student may call
+`GET /api/v1/courses/:id/external_tools/sessionless_launch?id=201`, which
+returns `{id, name, url}`. `url` carries a one-time `verifier`, so fetching
+it needs no Canvas cookies at all. From there, plain HTTP with one cookie jar
+signs in:
+
+| Step | Request | Result |
+|---|---|---|
+| 1 | `GET <sessionless url>` | HTML with one auto-submit form to `piazza.com/basic_lti`: the OAuth 1.0-signed LTI 1.1 fields |
+| 2 | `POST piazza.com/basic_lti` with those fields | redirects to `/connect`; sets `session_id`, `lti_test`; the page embeds `lti.auth = "..."` in a script |
+| 3 | `logic/api` `user.lti_login {lti_auth}` | `{auth, info}`; sets `piazza_session`. Now signed in |
+
+`user.get_lti_info {lti_auth}` (which the page calls first) is optional: it
+reports `login: false`, `networkIsEnrolled: true` and the class's
+`networkId`, but signs nothing in. Posting the `/connect` page's own
+`lti_auth` form to `/class` sets `piazza_session` too, but that session is
+**not** authenticated (`user.status` still answers `Please authenticate`),
+so `user.lti_login` is the step that matters.
+
+The browser run takes a detour through `sso.canvaslms.com/post_message_forwarding`
+(Canvas's iframe messaging helper). It is irrelevant to the plain-HTTP path.
+
+## One launch signs in to every class
+
+After a single launch from CPSC 340, `user.status` listed **20** networks,
+including past terms and CPSC 424, whose Piazza is linked from its course
+website and has no Canvas tab. So one Piazza session covers all of them; only
+a course with a Piazza tab is needed to start it.
+
+Mapping a Canvas course to its network: a Canvas-linked network's
+`course_number` equals the Canvas `course_code` exactly (e.g.
+`CPSC_V 340/540 101/102 2026W1`). `lti_ids` does not contain the Canvas
+course id. Networks created outside Canvas use a free-form `course_number`
+(`CPSC 424`).
+
+## logic/api
+
+`POST https://piazza.com/logic/api?method=<m>` with body
+`{"method": m, "params": {...}}` and header `CSRF-Token: <session_id cookie>`.
+Errors come back as HTTP 200 with `"error": "..."` set (e.g.
+`"Please authenticate"`), never as a 401: check the body, not the status.
+
+Verified: `user.status` (profile plus `networks[]`) and
+`network.get_my_feed {nid, limit, offset, sort}` (`feed[]` items carry `nr`,
+`subject`, `content_snipet`, `updated`, `is_new`, `pin`, `type`, `status`,
+`tags`, `folders`, `no_answer_followup`). `content.get` and `network.search`
+are not yet verified.
+
+## Cookies
+
+| Name | Lifetime | Role |
+|---|---|---|
+| `piazza_session` | 14 days | the login |
+| `session_id` | 30 days | also the CSRF header value |
+| `last_piaz_user` | 6 months | remembers the user; not needed |
+| `AWSALB`, `AWSALBCORS` | 7 days | load-balancer stickiness |
+
+So a Piazza session lasts about two weeks, and renewing it is one launch
+from a still-valid Canvas session: three HTTP requests, no browser, no Duo.

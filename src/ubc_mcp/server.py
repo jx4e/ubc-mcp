@@ -27,6 +27,10 @@ from .auth.targets import TARGETS, get_target
 from .canvas import tools as canvas_tools
 from .canvas.client import CanvasClient
 from . import digest
+from .piazza import tools as piazza_tools
+from .piazza.client import PiazzaClient
+from .piazza.errors import PiazzaError
+from .piazza.launch import sign_in as piazza_sign_in
 from .sites import tools as site_tools
 from .sites.dates import Term
 from .sites.errors import SiteError
@@ -40,6 +44,11 @@ server = MCPServer(
         "session already exists."
     ),
 )
+
+
+# Piazza is not a CWL target: its session comes from a launch through
+# Canvas, so it lives beside TARGETS rather than in it.
+PIAZZA = "piazza"
 
 
 def current_user_id() -> str:
@@ -95,6 +104,11 @@ async def auth_status(
             days = max(0, (expires - datetime.now(UTC)).days)
             trust = f"Duo trust valid for {days} day(s)"
         lines.append(f"{name}: session saved {session.created_at:%Y-%m-%d}; {trust}")
+    piazza = sessions.load(user_id, PIAZZA)
+    if piazza is None:
+        lines.append(f"{PIAZZA}: never signed in (signs in through Canvas when first used)")
+    else:
+        lines.append(f"{PIAZZA}: session saved {piazza.created_at:%Y-%m-%d}")
     return "\n".join(lines)
 
 
@@ -108,7 +122,7 @@ async def logout(
     sessions = sessions or _default_sessions()
     credentials = credentials or _default_credentials()
     user_id = user_id or current_user_id()
-    names = [service] if service else sorted(TARGETS)
+    names = [service] if service else [*sorted(TARGETS), PIAZZA]
     for name in names:
         sessions.delete(user_id, name)
     message = f"Signed out of {', '.join(names)}."
@@ -120,6 +134,13 @@ async def logout(
 
 def _unknown_service_message(service: str) -> str:
     return f"Unknown service '{service}'. Known: {', '.join(sorted(TARGETS))}."
+
+
+def _unknown_logout_service_message(service: str) -> str:
+    return (
+        f"Unknown service '{service}'. "
+        f"Known: {', '.join([*sorted(TARGETS), PIAZZA])}."
+    )
 
 
 @server.tool(name="ubc_login")
@@ -144,11 +165,11 @@ async def ubc_auth_status() -> str:
 @server.tool(name="ubc_logout")
 async def ubc_logout(service: str | None = None, forget_password: bool = False) -> str:
     """Delete saved UBC sessions, and optionally the stored CWL password."""
-    if service is not None:
+    if service is not None and service != PIAZZA:
         try:
             get_target(service)
         except KeyError:
-            return _unknown_service_message(service)
+            return _unknown_logout_service_message(service)
     return await logout(service, forget_password)
 
 
@@ -190,6 +211,37 @@ async def with_canvas(ctx: Context, fn, user_id: str | None = None):
             await client.aclose()
 
     raise SessionExpired("The Canvas session could not be renewed.")
+
+
+async def with_piazza(ctx: Context, fn, user_id: str | None = None):
+    """Run `fn(client)` against Piazza, signing in through Canvas if needed.
+
+    There is no probe: Piazza reports an expired session in the body of the
+    first call, which costs nothing extra. That `SessionExpired` earns one
+    retry with the stored session deleted, so the retry relaunches from
+    Canvas (renewing Canvas itself the usual way if that has lapsed too).
+    """
+    user_id = user_id or current_user_id()
+    sessions = _default_sessions()
+
+    for attempt in (1, 2):
+        session = sessions.load(user_id, PIAZZA)
+        if session is None:
+            session = await with_canvas(
+                ctx, lambda canvas: piazza_sign_in(canvas, user_id), user_id=user_id
+            )
+            sessions.save(session)
+        client = PiazzaClient(session)
+        try:
+            return await fn(client)
+        except SessionExpired:
+            if attempt == 2:
+                raise
+            sessions.delete(user_id, PIAZZA)
+        finally:
+            await client.aclose()
+
+    raise SessionExpired("The Piazza session could not be renewed.")
 
 
 @server.tool(name="ubc_canvas_courses")
@@ -311,6 +363,69 @@ async def ubc_course_schedule(
         return str(exc)
     finally:
         await fetcher.aclose()
+
+
+@server.tool(name="ubc_piazza_classes")
+async def ubc_piazza_classes(
+    current_only: bool = True, full: bool = False, ctx: Context | None = None
+) -> list[dict] | str:
+    """List your Piazza classes, this term's by default. Signs in to Piazza
+    through Canvas automatically; no Piazza password is involved."""
+    try:
+        return await with_piazza(
+            ctx, lambda c: piazza_tools.classes(c, current_only=current_only, full=full)
+        )
+    except (UbcAuthError, PiazzaError) as exc:
+        return str(exc)
+
+
+@server.tool(name="ubc_piazza_feed")
+async def ubc_piazza_feed(
+    course: str, unread_only: bool = False, since_days: int = 7, limit: int = 30,
+    full: bool = False, ctx: Context | None = None,
+) -> list[dict] | str:
+    """Recent Piazza posts for a course ("CPSC 340", "cpsc340", or a Canvas
+    course code): those updated in the last `since_days`, pinned first, then
+    newest. `unread_only` keeps posts you have not opened."""
+    try:
+        return await with_piazza(
+            ctx,
+            lambda c: piazza_tools.feed(
+                c, course, unread_only=unread_only, since_days=since_days,
+                limit=limit, full=full,
+            ),
+        )
+    except (UbcAuthError, PiazzaError) as exc:
+        return str(exc)
+
+
+@server.tool(name="ubc_piazza_post")
+async def ubc_piazza_post(
+    course: str, number: int, full: bool = False, ctx: Context | None = None
+) -> dict | str:
+    """One Piazza post (@number) with its instructor and student answers and
+    follow-up discussion. Reading a post marks it as read on Piazza, the same
+    as opening it in a browser."""
+    try:
+        return await with_piazza(
+            ctx, lambda c: piazza_tools.post(c, course, number, full=full)
+        )
+    except (UbcAuthError, PiazzaError) as exc:
+        return str(exc)
+
+
+@server.tool(name="ubc_piazza_search")
+async def ubc_piazza_search(
+    course: str, query: str, full: bool = False, ctx: Context | None = None
+) -> list[dict] | str:
+    """Search a course's Piazza posts, e.g. to check whether a question was
+    already asked."""
+    try:
+        return await with_piazza(
+            ctx, lambda c: piazza_tools.search(c, course, query, full=full)
+        )
+    except (UbcAuthError, PiazzaError) as exc:
+        return str(exc)
 
 
 def main() -> None:
