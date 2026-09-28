@@ -149,15 +149,46 @@ a real sign-in and a Duo approval from you.
 
 ```bash
 git clone <this repo> && cd ubc-mcp
+./install.sh
+```
+
+The script needs [uv](https://docs.astral.sh/uv/). It runs `uv sync` and
+`uv run playwright install chromium`, then asks two questions: whether to
+sign in now (the `ubc-mcp-login` step below), and whether to register the
+server with Claude Code for all your projects. It is safe to re-run, and it
+leaves an existing `ubc` registration alone.
+
+To do the same by hand:
+
+```bash
 uv sync
 uv run playwright install chromium
 ```
 
+Optionally, save your CWL credentials now from the terminal, so no agent
+has to start the first sign-in:
+
+```bash
+uv run ubc-mcp-login               # asks for username and password, signs in once, saves both
+uv run ubc-mcp-login --no-verify   # saves them without signing in (no Duo push)
+```
+
+By default this does one real sign-in, so you approve a Duo push here and a
+mistyped password is caught right away. It saves the session along with the
+password, including Duo's trust cookie, so the server's later sign-ins stay
+silent until that trust expires. The password is stored in the same
+plaintext file the server uses (see "Where your data lives"). If CWL
+rejects the password three times, nothing is saved. Run it again any time
+your CWL password changes.
+
 Register with Claude Code:
 
 ```bash
-claude mcp add ubc -- uv --directory /absolute/path/to/ubc-mcp run ubc-mcp
+claude mcp add -s user ubc -- uv --directory /absolute/path/to/ubc-mcp run ubc-mcp
 ```
+
+Leave out `-s user` to make it available only when Claude Code runs in this
+directory.
 
 ## Signing in
 
