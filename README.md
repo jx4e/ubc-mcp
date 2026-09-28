@@ -118,6 +118,22 @@ uv sync
 uv run playwright install chromium
 ```
 
+Optionally, save your CWL credentials now from the terminal, so no agent
+has to start the first sign-in:
+
+```bash
+uv run ubc-mcp-login               # asks for username and password, signs in once, saves both
+uv run ubc-mcp-login --no-verify   # saves them without signing in (no Duo push)
+```
+
+By default this does one real sign-in, so you approve a Duo push here and a
+mistyped password is caught right away. It saves the session along with the
+password, including Duo's trust cookie, so the server's later sign-ins stay
+silent until that trust expires. The password is stored in the same
+plaintext file the server uses (see "Where your data lives"). If CWL
+rejects the password three times, nothing is saved. Run it again any time
+your CWL password changes.
+
 Register with Claude Code:
 
 ```bash
