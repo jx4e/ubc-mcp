@@ -19,11 +19,6 @@ class DuoNotApproved(UbcAuthError):
     """The Duo push was ignored, denied, or timed out."""
 
 
-class DuoCodeVariantUnsupported(UbcAuthError):
-    """Duo asked for an on-screen verification code. UBC's configuration is
-    push-approve only, so this is unexpected and cannot be handled headlessly."""
-
-
 class LoginCancelled(UbcAuthError):
     """The user declined the elicitation or closed the login page."""
 

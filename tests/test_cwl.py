@@ -1,11 +1,7 @@
 import pytest
 
-from ubc_mcp.auth.cwl import perform_cwl_login
-from ubc_mcp.auth.errors import (
-    CredentialsRejected,
-    DuoCodeVariantUnsupported,
-    DuoNotApproved,
-)
+from ubc_mcp.auth.cwl import code_message, perform_cwl_login
+from ubc_mcp.auth.errors import CredentialsRejected, DuoNotApproved
 from ubc_mcp.auth.stores import Credentials
 from ubc_mcp.auth.targets import CANVAS
 
@@ -21,11 +17,14 @@ class FakePage:
     `url_after_polls` advances the URL as the flow polls, which is how a Duo
     approval arriving late is simulated."""
 
-    def __init__(self, *, start_url, on_submit=None, visible=(), url_after_polls=None):
+    def __init__(self, *, start_url, on_submit=None, visible=(), url_after_polls=None,
+                 texts=None, texts_after_polls=None):
         self._url = start_url
         self._on_submit = on_submit
         self._visible = set(visible)
         self._url_after_polls = url_after_polls or {}
+        self._texts = dict(texts or {})
+        self._texts_after_polls = texts_after_polls or {}
         self.polls = 0
         self.filled: dict[str, str] = {}
         self.clicked: list[str] = []
@@ -50,6 +49,9 @@ class FakePage:
     async def is_visible(self, selector: str) -> bool:
         return selector in self._visible
 
+    async def inner_text(self, selector: str) -> str | None:
+        return self._texts.get(selector)
+
     def hide(self, selector: str) -> None:
         self._visible.discard(selector)
 
@@ -57,6 +59,8 @@ class FakePage:
         self.polls += 1
         if self.polls in self._url_after_polls:
             self._url = self._url_after_polls[self.polls]
+        if self.polls in self._texts_after_polls:
+            self._texts.update(self._texts_after_polls[self.polls])
 
 
 def make_clock(page):
@@ -155,14 +159,62 @@ async def test_push_never_approved_raises_duo_not_approved():
                                 duo_timeout=10.0)
 
 
-async def test_duo_code_variant_raises_a_specific_error():
+async def test_duo_verification_code_is_reported_then_approval_succeeds():
+    """Verified Push: Duo shows a number to type into Duo Mobile. The flow
+    must pass it on to the human and keep waiting for the approval."""
     page = FakePage(
         start_url=IDP_URL,
         on_submit=DUO_URL,
         visible=[".verification-code"],
+        texts={".verification-code": " 482 \n"},
+        url_after_polls={3: CANVAS_URL},
     )
     sleep, monotonic = make_clock(page)
-    with pytest.raises(DuoCodeVariantUnsupported):
+    report = Recorder()
+    await perform_cwl_login(page, CANVAS, CREDS, report, sleep=sleep, monotonic=monotonic)
+    assert code_message("482") in report.statuses
+    assert report.statuses.count(code_message("482")) == 1, "same code reported twice"
+    assert CANVAS.is_authenticated(page.url)
+
+
+async def test_duo_code_found_in_page_text_when_element_is_renamed():
+    page = FakePage(
+        start_url=IDP_URL,
+        on_submit=DUO_URL,
+        texts={"body": "Verify it's you\nEnter code in Duo Mobile\n731\nOther options"},
+        url_after_polls={2: CANVAS_URL},
+    )
+    sleep, monotonic = make_clock(page)
+    report = Recorder()
+    await perform_cwl_login(page, CANVAS, CREDS, report, sleep=sleep, monotonic=monotonic)
+    assert code_message("731") in report.statuses
+
+
+async def test_new_duo_code_after_resend_is_reported():
+    page = FakePage(
+        start_url=IDP_URL,
+        on_submit=DUO_URL,
+        visible=[".verification-code"],
+        texts={".verification-code": "111"},
+        texts_after_polls={2: {".verification-code": "222"}},
+        url_after_polls={4: CANVAS_URL},
+    )
+    sleep, monotonic = make_clock(page)
+    report = Recorder()
+    await perform_cwl_login(page, CANVAS, CREDS, report, sleep=sleep, monotonic=monotonic)
+    codes = [s for s in report.statuses if s.startswith("Duo code")]
+    assert codes == [code_message("111"), code_message("222")]
+
+
+async def test_duo_code_never_approved_still_times_out():
+    page = FakePage(
+        start_url=IDP_URL,
+        on_submit=DUO_URL,
+        visible=[".verification-code"],
+        texts={".verification-code": "482"},
+    )
+    sleep, monotonic = make_clock(page)
+    with pytest.raises(DuoNotApproved):
         await perform_cwl_login(page, CANVAS, CREDS, None, sleep=sleep, monotonic=monotonic,
                                 duo_timeout=10.0)
 

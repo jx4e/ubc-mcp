@@ -6,10 +6,11 @@ milliseconds with no browser. Task 9 supplies the real Playwright page.
 """
 
 import asyncio
+import re
 import time
 from typing import Awaitable, Callable, Protocol
 
-from .errors import CredentialsRejected, DuoCodeVariantUnsupported, DuoNotApproved
+from .errors import CredentialsRejected, DuoNotApproved
 from .stores import Credentials
 from .targets import ServiceTarget
 
@@ -24,9 +25,22 @@ USERNAME_SELECTORS = "input#username"
 PASSWORD_SELECTORS = "input#password"
 SUBMIT_SELECTORS = "button[name='_eventId_proceed']"
 DUO_TRUST_SELECTORS = ["#trust-browser-button", "button:has-text('Yes, this is my device')"]
+# Duo Verified Push: the prompt shows a short number that has to be typed
+# into Duo Mobile before the push can be approved. Tried in order; the body
+# text is the fallback in case Duo renames the element.
 DUO_CODE_SELECTORS = [".verification-code", "[data-testid='verification-code']"]
+DUO_CODE_PATTERN = re.compile(r"\b(\d{3,8})\b")
+# "Enter code in Duo Mobile" followed (within a line or two) by the number.
+DUO_CODE_TEXT_PATTERN = re.compile(
+    r"enter (?:the |this )?code[^\n]*\n(?:[^\n\d]*\n){0,2}\s*(\d{3,8})\b",
+    re.IGNORECASE,
+)
 
 PUSH_SENT_MESSAGE = "Push sent — approve it on your phone."
+
+
+def code_message(code: str) -> str:
+    return f"Duo code: {code} — enter it in Duo Mobile on your phone to approve."
 
 
 class PageLike(Protocol):
@@ -36,12 +50,26 @@ class PageLike(Protocol):
     async def fill(self, selector: str, value: str) -> None: ...
     async def click(self, selector: str) -> None: ...
     async def is_visible(self, selector: str) -> bool: ...
+    async def inner_text(self, selector: str) -> str | None: ...
 
 
 async def _any_visible(page: PageLike, selectors: list[str]) -> str | None:
     for selector in selectors:
         if await page.is_visible(selector):
             return selector
+    return None
+
+
+async def _duo_code(page: PageLike) -> str | None:
+    """The Verified Push code on screen, or None if Duo is not showing one."""
+    for selector in DUO_CODE_SELECTORS:
+        if await page.is_visible(selector):
+            text = await page.inner_text(selector) or ""
+            if (m := DUO_CODE_PATTERN.search(text)) is not None:
+                return m.group(1)
+    body = await page.inner_text("body") or ""
+    if (m := DUO_CODE_TEXT_PATTERN.search(body)) is not None:
+        return m.group(1)
     return None
 
 
@@ -99,17 +127,17 @@ async def perform_cwl_login(
 
     await say(PUSH_SENT_MESSAGE)
     trusted = False
+    shown_code: str | None = None
     deadline = monotonic() + duo_timeout
     while monotonic() < deadline:
         if target.is_authenticated(page.url):
             return
 
-        if (code_sel := await _any_visible(page, DUO_CODE_SELECTORS)) is not None:
-            raise DuoCodeVariantUnsupported(
-                "Duo asked for an on-screen verification code, which this "
-                "server cannot display. Sign in to the service once in your "
-                "own browser to reset the Duo prompt, then try again."
-            )
+        # Duo may show a fresh code if the push is resent, so report each
+        # distinct one rather than only the first.
+        if not trusted and (code := await _duo_code(page)) is not None and code != shown_code:
+            await say(code_message(code))
+            shown_code = code
 
         if not trusted and (trust_sel := await _any_visible(page, DUO_TRUST_SELECTORS)) is not None:
             await say("Approved. Remembering this device.")
