@@ -173,7 +173,8 @@ uv run ubc-mcp-login               # asks for username and password, signs in on
 uv run ubc-mcp-login --no-verify   # saves them without signing in (no Duo push)
 ```
 
-By default this does one real sign-in, so you approve a Duo push here and a
+By default this does one real sign-in, so you approve a Duo push here (the
+terminal prints the code to enter in Duo Mobile) and a
 mistyped password is caught right away. It saves the session along with the
 password, including Duo's trust cookie, so the server's later sign-ins stay
 silent until that trust expires. The password is stored in the same
@@ -197,12 +198,14 @@ Call `ubc_login`. What happens depends on what is still valid:
 - **Valid session** — nothing. The tool returns immediately.
 - **Expired session, CWL still valid** — a silent headless re-login.
 - **CWL expired, Duo trust valid** — silent re-login with the stored password.
-- **Duo trust expired** — a page opens saying to approve the push on your phone.
+- **Duo trust expired** — a page opens saying to approve the push on your phone,
+  and shows the verification code Duo asks you to type into Duo Mobile.
 - **First run** — that page also asks for your CWL password.
 
 The page stays with you for the whole sign-in. After you submit your
 password it shows a spinner while the headless browser signs in and checks
-whether Duo is needed; if a push goes out it tells you to check your phone;
+whether Duo is needed; if a push goes out it tells you to check your phone
+and shows the code from Duo's screen to enter in Duo Mobile;
 and it ends with a tick once you are signed in. A rejected password brings
 the form back on the same page with the reason, so there is never a second
 link to find.

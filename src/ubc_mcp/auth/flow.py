@@ -121,6 +121,12 @@ class _PlaywrightPage:
         except Exception:
             return False
 
+    async def inner_text(self, selector: str) -> str | None:
+        try:
+            return await self._page.locator(selector).first.inner_text(timeout=300)
+        except Exception:
+            return None
+
 
 REJECTED_TYPED_MESSAGE = "CWL rejected that username or password. Try again."
 REJECTED_SAVED_MESSAGE = "CWL rejected your saved password. Enter your current one."
