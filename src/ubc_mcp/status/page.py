@@ -49,6 +49,10 @@ PROBE_CACHE_FOR = 30.0  # the page polls every 1.5 s; Canvas needn't hear about 
 
 ELSEWHERE_MESSAGE = "Sign-in already in progress in another window."
 RUNNING_MESSAGE = "A window opened on UBC's login page. Sign in and approve Duo there."
+DOWNLOADING_MESSAGE = (
+    "Downloading the browser to sign in with. This happens once and takes "
+    "about a minute."
+)
 OK_MESSAGE = "You're signed in. You can close this page and go back to Claude."
 GENERIC_ERROR = "Something went wrong signing in. Try again."
 SCOPE_DONE = "Done. Restart Claude Code to use it in every project."
@@ -96,6 +100,8 @@ class StatusPage:
         self._claude_json = Path(claude_json)
         self._desktop_json = Path(desktop_json)
         self._window = window
+        if hasattr(window, "on_event"):
+            window.on_event = self._on_window_event
         self._open_browser = open_browser
         self._clock = clock
         self._probe = probe
@@ -296,6 +302,14 @@ class StatusPage:
 
     def _set(self, state: str, message: str) -> None:
         self._state, self._message = state, message
+
+    def _on_window_event(self, name: str) -> None:
+        if not self._running():
+            return
+        if name == "downloading":
+            self._set("downloading", DOWNLOADING_MESSAGE)
+        elif name == "opened":
+            self._set("running", RUNNING_MESSAGE)
 
     def _running(self) -> bool:
         return self.sign_in_task is not None and not self.sign_in_task.done()

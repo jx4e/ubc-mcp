@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Starts the ubc-mcp server for the Claude Code plugin.
+#
+# A plugin install is only this repository's source, so the launcher brings
+# the rest: it finds uv, or installs it once into ~/.ubc-mcp/uv (nothing on
+# PATH, no shell profile edited), and uv then fetches Python 3.12+ and the
+# locked dependencies on first start. Later starts take about a second.
+#
+# stdout is the MCP channel, so everything this script prints goes to stderr.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+UV_HOME="$HOME/.ubc-mcp/uv"
+UV_VERSION="0.13.15"
+
+find_uv() {
+    local candidate
+    for candidate in \
+        "$(command -v uv 2>/dev/null || true)" \
+        "$UV_HOME/uv" "$UV_HOME/uv.exe" \
+        "$HOME/.local/bin/uv" "$HOME/.cargo/bin/uv" \
+        /opt/homebrew/bin/uv /usr/local/bin/uv; do
+        if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+if ! UV="$(find_uv)"; then
+    echo "ubc-mcp: installing uv $UV_VERSION into $UV_HOME (first start only)" >&2
+    mkdir -p "$UV_HOME"
+    curl --proto '=https' --tlsv1.2 -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" \
+        | env UV_INSTALL_DIR="$UV_HOME" UV_NO_MODIFY_PATH=1 sh >&2
+    UV="$(find_uv)" || { echo "ubc-mcp: uv install failed" >&2; exit 1; }
+fi
+
+# --frozen: run exactly what uv.lock pins, never re-resolve.
+# --python 3.13: a newer system Python (Homebrew's, say) can lack prebuilt
+# wheels for pydantic-core and would need a Rust toolchain; uv downloads
+# 3.13 if the computer doesn't have it.
+exec "$UV" --directory "$ROOT" run --quiet --frozen --python 3.13 ubc-mcp
