@@ -4,119 +4,180 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>UBC for Claude</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="ubc-mcp"%3E%3Crect width="96" height="96" rx="24" fill="%23000000"/%3E%3Cg transform="translate%2848 50%29 scale%280.52%29 translate%28-84 -214%29"%3E%3Cpath d="M29.6 232.0Q29.6 217.0 31.6 204.5Q33.6 192.0 38.2 178.0Q40.2 172.0 43.800000000000004 169.4Q47.400000000000006 166.8 55.2 166.8Q59.6 166.8 61.3 168.2Q63.0 169.6 63.0 172.39999999999998Q63.0 174.0 60.800000000000004 183.2Q58.800000000000004 190.6 57.6 196.6Q53.6 217.6 53.6 224.6Q53.6 228.8 54.6 230.5Q55.6 232.2 57.800000000000004 232.2Q60.800000000000004 232.2 65.30000000000001 226.2Q69.80000000000001 220.2 74.9 208.0Q80.0 195.8 84.8 178.0Q86.4 172.0 89.7 169.4Q93.0 166.8 99.60000000000001 166.8Q104.2 166.8 106.0 167.9Q107.80000000000001 169.0 107.80000000000001 172.0Q107.80000000000001 177.0 102.80000000000001 199.4Q97.2 225.0 97.2 231.0Q97.2 234.8 98.80000000000001 236.9Q100.4 239.0 103.0 239.0Q107.0 239.0 112.5 234.1Q118.0 229.2 127.2 218.2Q129.60000000000002 215.4 132.60000000000002 215.4Q135.2 215.4 136.7 217.8Q138.2 220.2 138.2 224.4Q138.2 232.4 134.4 236.8Q125.80000000000001 247.4 115.9 254.2Q106.0 261.0 93.4 261.0Q83.80000000000001 261.0 79.30000000000001 253.6Q74.80000000000001 246.2 74.80000000000001 232.8Q71.4 246.4 64.60000000000001 253.7Q57.800000000000004 261.0 50.0 261.0Q41.0 261.0 35.3 252.7Q29.6 244.4 29.6 232.0Z" fill="%23FFFFFF"/%3E%3C/g%3E%3C/svg%3E">
 <style>
   :root {
-    color-scheme: light dark;
-    --primary: #0b5fff; --ok: #1a7f37; --bad: #c62828; --warn: #b26a00;
-    --line: rgba(128,128,128,.3); --muted: rgba(128,128,128,.12);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --ok: #3fb950; --bad: #ff6b6b; --warn: #e3a33b; --primary: #3d7eff; }
+    color-scheme: dark;
+    --bg: #0B0B0B; --card: #151515; --card-line: #262626; --row-line: #242424;
+    --tile: #202020; --text: #FFFFFF; --text-2: #C9C9C9; --status: #D4D4D4;
+    --muted: #A3A3A3; --label: #8F8F8F;
+    --ok: #35C46A; --bad: #F2555A; --warn: #E8A33D; --idle: #5C5C5C;
   }
   * { box-sizing: border-box; }
-  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; }
-  main { max-width: 760px; margin: 0 auto; padding: 2rem 1.25rem 1.5rem; }
   [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { min-height: 100vh; padding: 48px 24px 32px; display: flex;
+         flex-direction: column; align-items: center; justify-content: center; gap: 32px; }
 
-  .top { display: flex; flex-wrap: wrap; gap: .75rem 1rem;
-         justify-content: space-between; align-items: center; }
-  h1 { font-size: 1.3rem; font-weight: 650; margin: 0; }
-  .hint { font-size: .85rem; opacity: .7; margin: .5rem 0 0; }
+  .brand { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .brand svg { width: 220px; height: auto; }
 
-  .btn { display: inline-flex; align-items: center; gap: .5rem; font: inherit;
-         font-weight: 600; font-size: .9rem; padding: .5rem .9rem; border-radius: 8px;
-         cursor: pointer; border: 1px solid transparent; }
-  .btn.primary { background: var(--primary); color: #fff; }
-  .btn.secondary { background: transparent; color: inherit; border-color: var(--line); }
-  .btn.secondary:hover:not(:disabled) { background: var(--muted); }
-  .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
-  .btn:disabled { cursor: default; opacity: .75; }
-  .btn:focus-visible, .link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .hero { display: flex; flex-direction: column; align-items: center; gap: 10px;
+          text-align: center; max-width: 560px; }
+  h1 { margin: 0; font-size: 36px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; }
+  .lede { margin: 0; font-size: 17px; line-height: 1.5; color: var(--text-2); }
+  .hint { margin: 0; font-size: 13px; color: var(--muted); }
+  .hero .btn { margin-top: 14px; }
 
-  .spin { width: 1em; height: 1em; flex: none; border-radius: 50%;
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+         min-height: 44px; padding: 0 22px; border-radius: 22px; border: 0; font: inherit;
+         font-size: 15px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: #FFFFFF; color: #0B0B0B; }
+  .btn.primary:hover:not(:disabled) { background: #E6E6E6; }
+  .btn.secondary { background: transparent; color: var(--muted); font-weight: 500;
+                   border-radius: 10px; padding: 0 14px; }
+  .btn.secondary:hover:not(:disabled) { color: #FFFFFF; }
+  .btn:disabled { cursor: default; opacity: .7; }
+  .btn:focus-visible, .link:focus-visible, a:focus-visible {
+    outline: 2px solid #FFFFFF; outline-offset: 2px; }
+
+  .spin { width: 16px; height: 16px; flex: none; border-radius: 50%;
           border: 2px solid rgba(128,128,128,.35); border-top-color: currentColor;
           animation: turn .9s linear infinite; }
   @keyframes turn { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
 
-  .msg { margin: 1rem 0 0; padding: .65rem .85rem; border-radius: 10px;
-         border: 1px solid var(--line); font-size: .9rem; }
+  .msg { width: 100%; max-width: 560px; margin: 0; padding: 12px 16px; border-radius: 14px;
+         background: var(--card); border: 1px solid var(--card-line); font-size: 14px;
+         color: var(--status); display: flex; gap: 10px; align-items: baseline; }
   .msg:empty { display: none; }
-  .msg.ok { color: var(--ok); border-color: currentColor; }
-  .msg.error { color: var(--bad); border-color: currentColor; }
-  .msg.ok::before { content: "\2713\00a0 "; }
-  .msg.error::before { content: "\2717\00a0 "; }
+  .msg::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none;
+                 background: var(--idle); transform: translateY(-1px); }
+  .msg.ok::before { background: var(--ok); }
+  .msg.error::before { background: var(--bad); }
 
-  .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1.25rem; }
-  @media (max-width: 600px) { .panels { grid-template-columns: 1fr; } }
-  .panel { border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.1rem; }
-  h2 { font-size: .75rem; font-weight: 600; text-transform: uppercase;
-       letter-spacing: .06em; opacity: .65; margin: 0 0 .5rem; }
-  dl { margin: 0; }
-  .row { display: flex; flex-wrap: wrap; justify-content: space-between;
-         gap: 0 1rem; padding: .55rem 0; border-top: 1px solid var(--muted); }
-  .row:first-child { border-top: 0; padding-top: .2rem; }
-  dt { font-weight: 500; }
-  dd { margin: 0; text-align: right; }
-  dd.sub { flex-basis: 100%; text-align: left; font-size: .8rem; opacity: .65; }
-  dd.sub:empty { display: none; }
-  .ok { color: var(--ok); } .bad { color: var(--bad); }
-  .warn { color: var(--warn); } .muted { opacity: .7; }
-  .panel .btn { margin-top: .6rem; width: 100%; justify-content: center;
-                font-weight: 500; font-size: .85rem; }
+  .card { width: 100%; max-width: 560px; background: var(--card);
+          border: 1px solid var(--card-line); border-radius: 20px; overflow: hidden; }
+  h2 { margin: 0; padding: 16px 20px 10px; font-size: 12px; line-height: 16px; font-weight: 600;
+       letter-spacing: .08em; text-transform: uppercase; color: var(--label); }
+  h2 + ul ~ h2 { border-top: 1px solid var(--card-line); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+       padding: 14px 20px; border-top: 1px solid var(--row-line); }
+  .tile { width: 36px; height: 36px; border-radius: 10px; background: var(--tile); flex: none;
+          display: flex; align-items: center; justify-content: center; }
+  .tile svg { width: 20px; height: 20px; fill: none; stroke: #FFFFFF; stroke-width: 1.75;
+              stroke-linecap: round; stroke-linejoin: round; }
+  .what { flex: 1 1 130px; min-width: 0; }
+  .name { font-size: 16px; line-height: 1.35; font-weight: 500; }
+  .sub { font-size: 13px; line-height: 1.4; color: var(--muted); }
+  .sub:empty { display: none; }
+  .state { margin-left: auto; display: flex; align-items: center; gap: 8px;
+           font-size: 14px; color: var(--status); text-align: right; }
+  .state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none;
+                   background: var(--idle); }
+  .state.ok::before { background: var(--ok); }
+  .state.bad::before { background: var(--bad); }
+  .state.warn::before { background: var(--warn); }
+  .card .wide { margin: 4px 20px 16px; width: calc(100% - 40px); border-radius: 12px;
+                background: var(--tile); color: #FFFFFF; font-weight: 500; font-size: 14px; }
+  .card .wide:hover:not(:disabled) { background: #2A2A2A; }
 
-  footer { margin-top: 1.25rem; font-size: .8rem; opacity: .75;
-           display: flex; flex-wrap: wrap; gap: .25rem .5rem; align-items: center; }
-  .link { font: inherit; color: inherit; background: none; border: 0; padding: 0;
-          cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-  .link:disabled { cursor: default; opacity: .5; }
-  #offline { color: var(--warn); }
+  footer { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+  .link { min-height: 44px; padding: 0 14px; background: none; border: 0; border-radius: 10px;
+          color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
+  .link:hover:not(:disabled) { color: #FFFFFF; }
+  .link:disabled { cursor: default; opacity: .45; }
+  #offline { color: var(--warn); font-size: 13px; margin: 0; }
+  .credit { display: flex; align-items: center; min-height: 44px; padding: 0 12px;
+            border-radius: 10px; font-size: 13px; color: var(--label); text-decoration: none; }
+  .credit:hover { color: #FFFFFF; }
+  .credit-line { margin: 0; display: flex; align-items: center; gap: 8px;
+                 font-size: 13px; color: var(--label); }
+  .credit-line .credit { padding: 0; }
+  .credit b { color: var(--status); font-weight: 500; }
+
+  .pen mask path{stroke-dasharray:1 2;stroke-dashoffset:1.02;animation:2.86s linear .4s 1 both}
+  .pen .k1{animation-name:pk1}.pen .k2{animation-name:pk2}.pen .k3{animation-name:pk3}.pen .k4{animation-name:pk4}.pen .k5{animation-name:pk5}.pen .k6{animation-name:pk6}.pen .k7{animation-name:pk7}.pen .k8{animation-name:pk8}.pen .k9{animation-name:pk9}.pen .k10{animation-name:pk10}.pen .k11{animation-name:pk11}.pen .k12{animation-name:pk12}.pen .k13{animation-name:pk13}
+  @keyframes pk1{0%{stroke-dashoffset:1.02}11.16%,100%{stroke-dashoffset:0}}
+  @keyframes pk2{0%,11.16%{stroke-dashoffset:1.02}17.88%,100%{stroke-dashoffset:0}}
+  @keyframes pk3{0%,17.88%{stroke-dashoffset:1.02}28.78%,100%{stroke-dashoffset:0}}
+  @keyframes pk4{0%,28.78%{stroke-dashoffset:1.02}31.47%,100%{stroke-dashoffset:0}}
+  @keyframes pk5{0%,31.47%{stroke-dashoffset:1.02}34.57%,100%{stroke-dashoffset:0}}
+  @keyframes pk6{0%,34.57%{stroke-dashoffset:1.02}41.13%,100%{stroke-dashoffset:0}}
+  @keyframes pk7{0%,45.33%{stroke-dashoffset:1.02}47.14%,100%{stroke-dashoffset:0}}
+  @keyframes pk8{0%,51.33%{stroke-dashoffset:1.02}68.61%,100%{stroke-dashoffset:0}}
+  @keyframes pk9{0%,68.61%{stroke-dashoffset:1.02}72.49%,100%{stroke-dashoffset:0}}
+  @keyframes pk10{0%,72.49%{stroke-dashoffset:1.02}79.51%,100%{stroke-dashoffset:0}}
+  @keyframes pk11{0%,79.51%{stroke-dashoffset:1.02}81.97%,100%{stroke-dashoffset:0}}
+  @keyframes pk12{0%,81.97%{stroke-dashoffset:1.02}88.57%,100%{stroke-dashoffset:0}}
+  @keyframes pk13{0%,88.57%{stroke-dashoffset:1.02}100.00%,100%{stroke-dashoffset:0}}
+  @media (prefers-reduced-motion: reduce){.pen mask path{animation:none;stroke-dashoffset:0}}
 </style>
 </head>
 <body>
 <main>
-  <header class="top">
-    <h1>UBC for Claude</h1>
+  <div class="brand">
+    <svg class="pen" viewBox="18 60 680 304" role="img" aria-label="ubc-mcp"><defs><clipPath id="sgnb1" clipPathUnits="userSpaceOnUse"><polygon points="112,242 127.2,218.2 149.8,180.6 154.4,166 159.4,150 163.4,136 168,118 171.6,104 174,95 173.5,92.2 178,60 215,60 215,166.5 171.4,167 154.4,195.5 149.5,215 134.4,236.8 116,258"></polygon></clipPath><clipPath id="sgnb2" clipPathUnits="userSpaceOnUse"><polygon points="0,40 203.3,40 203.3,203 205.3,208 206,213.5 204.8,219 201.7,224 201.7,300 0,300"></polygon></clipPath><clipPath id="sgnc1" clipPathUnits="userSpaceOnUse"><polygon points="150,140 300,140 300,213 241.5,213 241.5,206 238.5,211.5 235,216 230,219.5 224,221.3 214,222.3 150,222.3"></polygon></clipPath><clipPath id="sgnc2" clipPathUnits="userSpaceOnUse"><polygon points="483.7,289 539.2,236.8 544.5,231 548,225 550.5,218.5 553,213 640,213 640,140 480,140"></polygon></clipPath><clipPath id="sgnp1" clipPathUnits="userSpaceOnUse"><polygon points="600,160 622.5,160 622.5,228 617,238 600,238"></polygon></clipPath><clipPath id="sgnp2" clipPathUnits="userSpaceOnUse"><polygon points="607.4,150 607.4,250 603,270 599,288 596.4,308 593.7,320 593.2,328 593.8,332 591.8,358 700,358 700,263 632,263 632,150"></polygon></clipPath><mask id="sgn-u" maskUnits="userSpaceOnUse" x="0" y="0" width="720" height="400"><g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round"><path class="k1" pathLength="1" stroke-width="40" d="M 53 170 C 52.3 172.2 50.2 178.5 49 183 C 47.8 187.5 46.6 192.2 45.5 197 C 44.4 201.8 43.1 207.3 42.5 212 C 41.9 216.7 41.7 221.2 41.8 225 C 41.9 228.8 42.2 232.0 43 235 C 43.8 238.0 44.7 241.1 46.5 243 C 48.3 244.9 51.6 246.4 54 246.6 C 56.4 246.8 59.0 245.4 61 244 C 63.0 242.6 64.2 241.0 66 238 C 67.8 235.0 69.8 230.5 72 226 C 74.2 221.5 76.7 216.2 79 211 C 81.3 205.8 83.8 200.2 86 195 C 88.2 189.8 90.2 184.2 92 180 C 93.8 175.8 96.2 171.7 97 170 C 96.6 172.0 95.5 177.3 94.5 182 C 93.5 186.7 92.0 192.7 91 198 C 90.0 203.3 89.2 208.7 88.5 214 C 87.8 219.3 86.7 225.5 86.5 230 C 86.3 234.5 86.7 238.0 87.5 241 C 88.3 244.0 89.7 246.5 91.5 248 C 93.3 249.5 95.8 250.2 98.2 250 C 100.6 249.8 103.0 248.3 106 247 C 109.0 245.7 113.1 244.5 116.5 242 C 119.9 239.5 124.1 234.7 126.5 232 C 128.9 229.3 130.2 227.0 131 226"></path></g></mask><mask id="sgn-b" maskUnits="userSpaceOnUse" x="0" y="0" width="720" height="400"><g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round"><path class="k2" pathLength="1" stroke-width="30" d="M 118 240 C 119.3 238.7 123.8 234.2 126 232 C 128.2 229.8 129.2 229.2 131 226.5 C 132.8 223.8 134.6 219.6 136.5 216 C 138.4 212.4 140.5 208.5 142.3 205 C 144.1 201.5 145.7 198.2 147.5 195 C 149.3 191.8 151.1 189.2 153 186 C 154.9 182.8 157.2 179.2 159 176 C 160.8 172.8 162.3 170.0 164 167 C 165.7 164.0 167.4 160.8 169 158 C 170.6 155.2 172.0 152.7 173.5 150 C 175.0 147.3 176.8 144.7 178 142 C 179.2 139.3 180.0 136.7 181 134 C 182.0 131.3 183.2 128.7 184 126 C 184.8 123.3 185.4 120.7 186 118 C 186.6 115.3 187.2 112.7 187.5 110 C 187.8 107.3 188.1 104.7 188 102 C 187.9 99.3 187.6 96.4 187 94 C 186.4 91.6 185.6 89.2 184.5 87.5 C 183.4 85.8 181.9 84.4 180.5 83.5 C 179.1 82.6 176.8 82.2 176 82" clip-path="url(#sgnb1)"></path><path class="k3" pathLength="1" stroke-width="38" d="M 180 83.5 C 179.2 83.2 177.2 82.1 175.5 82 C 173.8 81.9 171.9 82.2 170 83 C 168.1 83.8 166.0 85.2 164 87 C 162.0 88.8 159.7 91.5 158 94 C 156.3 96.5 155.2 99.3 154 102 C 152.8 104.7 151.5 107.3 150.5 110 C 149.5 112.7 148.8 115.3 148 118 C 147.2 120.7 146.8 123.3 146 126 C 145.2 128.7 144.2 131.3 143.5 134 C 142.8 136.7 142.5 139.3 142 142 C 141.5 144.7 141.0 147.3 140.5 150 C 140.0 152.7 139.4 155.3 139 158 C 138.6 160.7 138.3 163.3 138 166 C 137.7 168.7 137.2 171.3 137 174 C 136.8 176.7 136.8 178.5 137 182 C 137.2 185.5 138.0 191.0 138 195 C 138.0 199.0 137.2 202.5 137 206 C 136.8 209.5 136.3 212.3 136.5 216 C 136.7 219.7 137.0 224.1 138 228 C 139.0 231.9 140.4 236.4 142.6 239.7 C 144.8 242.9 147.7 245.7 151 247.5 C 154.3 249.3 158.9 250.3 162.4 250.4 C 165.9 250.5 169.1 249.3 172 248 C 174.9 246.7 177.5 245.2 180 242.7 C 182.5 240.2 185.2 236.4 187 233 C 188.8 229.6 190.5 225.8 191 222 C 191.5 218.2 190.8 214.0 190 210 C 189.2 206.0 187.6 202.0 186 198 C 184.4 194.0 182.1 189.0 180.3 186 C 178.5 183.0 176.8 181.5 175 180 C 173.2 178.5 170.6 177.5 169.7 177" clip-path="url(#sgnb2)"></path><path class="k4" pathLength="1" stroke-width="36" d="M 171 178 C 172.2 179.8 175.2 185.0 178 189 C 180.8 193.0 184.3 198.3 188 202 C 191.7 205.7 195.8 209.3 200 211 C 204.2 212.7 209.3 212.2 213 212 C 216.7 211.8 219.5 210.6 222 210 C 224.5 209.4 227.0 208.8 228 208.5"></path></g></mask><mask id="sgn-c1" maskUnits="userSpaceOnUse" x="0" y="0" width="720" height="400"><g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round"><path class="k5" pathLength="1" stroke-width="36" d="M 222 210 C 222.8 209.3 225.8 207.7 227 206 C 228.2 204.3 228.3 201.8 229 200 C 229.7 198.2 229.8 197.0 231 195 C 232.2 193.0 234.2 190.2 236 188 C 237.8 185.8 239.8 183.7 242 182 C 244.2 180.3 246.5 178.9 249 178 C 251.5 177.1 254.5 176.5 257 176.6 C 259.5 176.7 262.2 177.5 264 178.5 C 265.8 179.5 266.9 180.6 268 182.5 C 269.1 184.4 270.2 187.6 270.6 190 C 271.0 192.4 270.9 195.2 270.5 197 C 270.1 198.8 268.4 200.3 268 201" clip-path="url(#sgnc1)"></path><path class="k6" pathLength="1" stroke-width="40" d="M 268 201 C 268.4 199.7 270.5 196.0 270.5 193 C 270.5 190.0 269.2 185.5 268 183 C 266.8 180.5 264.8 179.1 263 178 C 261.2 176.9 259.3 176.6 257 176.6 C 254.7 176.6 251.5 177.1 249 178 C 246.5 178.9 244.2 180.3 242 182 C 239.8 183.7 237.9 185.5 236 188 C 234.1 190.5 232.0 193.7 230.5 197 C 229.0 200.3 227.8 204.4 227 208 C 226.2 211.6 225.9 215.1 226 218.8 C 226.1 222.5 226.2 226.1 227.5 230 C 228.8 233.9 231.2 238.9 233.8 242 C 236.4 245.1 239.4 247.1 243 248.5 C 246.6 249.9 251.8 250.4 255.3 250.6 C 258.8 250.8 261.3 250.3 264 249.5 C 266.7 248.7 269.2 247.6 271.6 246 C 274.0 244.4 276.4 242.1 278.5 240 C 280.6 237.9 283.1 235.3 284.4 233.6 C 285.7 231.9 286.1 230.6 286.5 230"></path></g></mask><mask id="sgn-hy" maskUnits="userSpaceOnUse" x="0" y="0" width="720" height="400"><g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round"><path class="k7" pathLength="1" stroke-width="40" d="M 306 199.4 C 314.2 198.8 346.8 196.2 355 195.5"></path></g></mask><mask id="sgn-m" maskUnits="userSpaceOnUse" x="0" y="0" width="720" height="400"><g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round"><path class="k8" pathLength="1" stroke-width="38" d="M 398 170 C 397.7 172.5 396.8 180.0 396 185 C 395.2 190.0 394.2 195.0 393.5 200 C 392.8 205.0 392.1 210.0 391.5 215 C 390.9 220.0 390.2 225.3 390 230 C 389.8 234.7 389.7 239.5 390 243 C 390.3 246.5 391.7 249.7 392 251 C 392.7 250.0 394.3 248.2 396 245 C 397.7 241.8 400.1 236.2 402 232 C 403.9 227.8 405.1 224.7 407.5 219.5 C 409.9 214.3 413.2 206.3 416.5 201 C 419.8 195.7 423.8 190.9 427 187.5 C 430.2 184.1 433.2 182.2 436 180.5 C 438.8 178.8 441.9 177.4 444 177.5 C 446.1 177.6 447.9 178.6 448.5 181 C 449.1 183.4 448.3 188.0 447.5 192 C 446.7 196.0 444.5 200.3 443.5 205 C 442.5 209.7 442.1 214.5 441.5 220 C 440.9 225.5 440.2 233.0 440 238 C 439.8 243.0 440.4 248.0 440.5 250 C 441.4 248.7 444.1 245.3 446 242 C 447.9 238.7 449.9 234.1 452 230 C 454.1 225.9 455.9 222.4 458.6 217.3 C 461.4 212.2 465.3 204.4 468.5 199.5 C 471.7 194.6 474.7 190.9 477.6 187.7 C 480.5 184.5 483.3 182.3 486 180.5 C 488.7 178.7 491.8 176.9 494 177 C 496.2 177.1 498.4 178.5 499 181 C 499.6 183.5 498.3 187.5 497.5 192 C 496.7 196.5 495.0 203.0 494 208 C 493.0 213.0 492.1 217.7 491.5 222 C 490.9 226.3 490.2 230.5 490.3 234 C 490.4 237.5 491.3 240.5 492.4 243 C 493.5 245.5 495.2 247.8 497 249 C 498.8 250.2 500.5 250.3 503 250 C 505.5 249.7 508.9 248.3 512 247 C 515.0 245.7 518.1 244.5 521.3 242 C 524.5 239.5 528.9 234.7 531.3 232 C 533.7 229.3 535.0 227.0 535.8 226"></path></g></mask><mask id="sgn-c2" maskUnits="userSpaceOnUse" x="0" y="0" width="720" height="400"><g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round"><path class="k9" pathLength="1" stroke-width="36" d="M 531 232 C 531.8 231.0 534.8 228.3 535.8 226 C 536.8 223.7 536.5 221.0 537 218 C 537.5 215.0 537.8 211.8 538.5 208 C 539.2 204.2 539.9 198.3 541.2 195 C 542.5 191.7 544.4 190.2 546.2 188 C 548.0 185.8 550.0 183.7 552.2 182 C 554.4 180.3 556.7 178.9 559.2 178 C 561.7 177.1 564.7 176.5 567.2 176.6 C 569.7 176.7 572.4 177.5 574.2 178.5 C 576.0 179.5 577.1 180.6 578.2 182.5 C 579.3 184.4 580.4 187.6 580.8 190 C 581.2 192.4 581.1 195.2 580.7 197 C 580.3 198.8 578.6 200.3 578.2 201" clip-path="url(#sgnc2)"></path><path class="k10" pathLength="1" stroke-width="40" d="M 578.2 201 C 578.6 199.7 580.7 196.0 580.7 193 C 580.7 190.0 579.5 185.5 578.2 183 C 577.0 180.5 575.0 179.1 573.2 178 C 571.4 176.9 569.5 176.6 567.2 176.6 C 564.9 176.6 561.7 177.1 559.2 178 C 556.7 178.9 554.4 180.3 552.2 182 C 550.0 183.7 548.1 185.5 546.2 188 C 544.3 190.5 542.2 193.7 540.7 197 C 539.2 200.3 538.0 204.4 537.2 208 C 536.5 211.6 536.1 215.1 536.2 218.8 C 536.3 222.5 536.4 226.1 537.7 230 C 539.0 233.9 541.5 238.9 544 242 C 546.5 245.1 549.2 247.1 553 248.5 C 556.8 249.9 562.8 250.5 567 250.6 C 571.2 250.7 574.4 250.0 578 249 C 581.6 248.0 585.6 246.4 588.6 244.7 C 591.6 243.0 593.8 240.9 596 239 C 598.2 237.1 599.9 235.6 602.1 233.5 C 604.4 231.4 608.3 227.7 609.5 226.5"></path></g></mask><mask id="sgn-p" maskUnits="userSpaceOnUse" x="0" y="0" width="720" height="400"><g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round"><path class="k11" pathLength="1" stroke-width="30" d="M 602 233.5 C 603.2 232.3 607.7 229.6 609.5 226.5 C 611.3 223.4 612.1 218.9 613 215 C 613.9 211.1 614.5 207.2 615 203 C 615.5 198.8 615.8 194.2 616 190 C 616.2 185.8 616.3 181.2 616.5 178 C 616.7 174.8 616.9 172.2 617 171" clip-path="url(#sgnp1)"></path><path class="k12" pathLength="1" stroke-width="38" d="M 619 170 C 619.2 172.5 619.8 179.2 620 185 C 620.2 190.8 620.0 198.3 620 205 C 620.0 211.7 620.1 218.7 620 225 C 619.9 231.3 619.7 237.8 619.5 243 C 619.3 248.2 619.3 251.0 619 256 C 618.7 261.0 618.0 267.3 617.5 273 C 617.0 278.7 616.8 283.8 616 290 C 615.2 296.2 614.3 304.2 613 310 C 611.7 315.8 610.0 320.5 608 325 C 606.0 329.5 603.5 334.2 601 337 C 598.5 339.8 594.3 340.8 593 341.6" clip-path="url(#sgnp2)"></path><path class="k13" pathLength="1" stroke-width="38" d="M 597 340 C 596.3 340.3 594.8 341.8 593 341.6 C 591.2 341.4 588.0 340.9 586 339 C 584.0 337.1 582.0 333.2 581 330 C 580.0 326.8 579.8 324.3 580 320 C 580.2 315.7 581.1 309.3 582 304 C 582.9 298.7 584.1 293.0 585.4 288 C 586.7 283.0 588.3 278.7 590 274 C 591.7 269.3 593.4 265.7 595.5 260 C 597.6 254.3 600.2 246.3 602.5 240 C 604.8 233.7 607.4 227.0 609.5 222 C 611.6 217.0 613.2 213.2 615 210 C 616.8 206.8 618.2 205.2 620 203 C 621.8 200.8 623.9 198.9 626 197 C 628.1 195.1 629.9 193.7 632.4 191.6 C 634.9 189.5 638.4 186.5 641 184.5 C 643.6 182.5 645.7 180.8 648 179.5 C 650.3 178.2 652.7 177.0 655 177 C 657.3 177.0 659.8 178.0 662 179.5 C 664.2 181.0 666.5 182.8 668 186 C 669.5 189.2 670.7 194.8 671 199 C 671.3 203.2 670.9 206.9 670 211 C 669.1 215.1 667.4 219.8 665.6 223.6 C 663.8 227.4 661.4 230.8 659 234 C 656.6 237.2 654.0 240.5 651 243 C 648.0 245.5 644.2 247.5 641 249 C 637.8 250.5 634.3 251.2 631.5 252 C 628.7 252.8 625.2 253.7 624 254"></path></g></mask></defs><path d="M29.6 232.0Q29.6 217.0 31.6 204.5Q33.6 192.0 38.2 178.0Q40.2 172.0 43.800000000000004 169.4Q47.400000000000006 166.8 55.2 166.8Q59.6 166.8 61.3 168.2Q63.0 169.6 63.0 172.39999999999998Q63.0 174.0 60.800000000000004 183.2Q58.800000000000004 190.6 57.6 196.6Q53.6 217.6 53.6 224.6Q53.6 228.8 54.6 230.5Q55.6 232.2 57.800000000000004 232.2Q60.800000000000004 232.2 65.30000000000001 226.2Q69.80000000000001 220.2 74.9 208.0Q80.0 195.8 84.8 178.0Q86.4 172.0 89.7 169.4Q93.0 166.8 99.60000000000001 166.8Q104.2 166.8 106.0 167.9Q107.80000000000001 169.0 107.80000000000001 172.0Q107.80000000000001 177.0 102.80000000000001 199.4Q97.2 225.0 97.2 231.0Q97.2 234.8 98.80000000000001 236.9Q100.4 239.0 103.0 239.0Q107.0 239.0 112.5 234.1Q118.0 229.2 127.2 218.2Q129.60000000000002 215.4 132.60000000000002 215.4Q135.2 215.4 136.7 217.8Q138.2 220.2 138.2 224.4Q138.2 232.4 134.4 236.8Q125.80000000000001 247.4 115.9 254.2Q106.0 261.0 93.4 261.0Q83.80000000000001 261.0 79.30000000000001 253.6Q74.80000000000001 246.2 74.80000000000001 232.8Q71.4 246.4 64.60000000000001 253.7Q57.800000000000004 261.0 50.0 261.0Q41.0 261.0 35.3 252.7Q29.6 244.4 29.6 232.0Z" fill="#FFFFFF" mask="url(#sgn-u)"></path><path d="M233.8 207.8Q233.8 212.8 232.4 215.5Q231.0 218.2 228.0 219.2Q216.0 223.4 201.60000000000002 224.0Q197.60000000000002 240.6 186.5 250.8Q175.4 261.0 162.0 261.0Q141.8 261.0 132.60000000000002 245.6Q123.4 230.2 123.4 201.0Q123.4 175.2 129.8 144.89999999999998Q136.20000000000002 114.6 148.5 93.3Q160.8 72.0 177.8 72.0Q187.0 72.0 192.60000000000002 79.89999999999999Q198.20000000000002 87.79999999999998 198.20000000000002 100.39999999999998Q198.20000000000002 116.79999999999998 192.0 133.0Q185.8 149.2 171.4 167.0Q184.8 168.0 193.20000000000002 178.1Q201.60000000000002 188.2 203.20000000000002 203.0Q212.60000000000002 202.4 225.60000000000002 199.0Q226.8 198.6 228.4 198.6Q231.0 198.6 232.4 201.2Q233.8 203.8 233.8 207.8ZM149.8 180.6Q163.0 156.39999999999998 170.9 137.89999999999998Q178.8 119.4 178.8 105.0Q178.8 98.6 177.3 95.19999999999999Q175.8 91.79999999999998 173.20000000000002 91.79999999999998Q169.20000000000002 91.79999999999998 164.5 103.69999999999999Q159.8 115.6 155.8 136.0Q151.8 156.39999999999998 149.8 180.6ZM180.2 219.6Q174.0 215.4 170.7 208.60000000000002Q167.4 201.8 167.4 194.2Q167.4 191.39999999999998 168.20000000000002 186.6H167.60000000000002Q159.4 186.6 153.9 194.7Q148.4 202.8 148.4 216.4Q148.4 227.8 152.7 233.8Q157.0 239.8 162.8 239.8Q169.0 239.8 173.8 234.60000000000002Q178.60000000000002 229.4 180.2 219.6Z" fill="#FFFFFF" mask="url(#sgn-b)"></path><path d="M213.4 220.6Q213.4 204.4 219.8 192.2Q226.2 180.0 236.39999999999998 173.4Q246.6 166.8 257.8 166.8Q268.8 166.8 274.9 173.3Q281.0 179.8 281.0 190.0Q281.0 198.4 277.3 204.2Q273.6 210.0 267.6 210.0Q263.8 210.0 261.5 208.2Q259.2 206.4 259.2 203.2Q259.2 201.8 259.6 200.0Q260.0 198.2 260.2 197.4Q261.2 194.39999999999998 261.2 191.8Q261.2 189.2 259.9 187.79999999999998Q258.6 186.39999999999998 256.2 186.39999999999998Q251.6 186.39999999999998 247.6 190.5Q243.6 194.6 241.2 201.6Q238.8 208.6 238.8 217.0Q238.8 228.4 243.5 234.3Q248.2 240.2 256.8 240.2Q263.6 240.2 269.3 236.2Q275.0 232.2 280.6 224.4Q283.0 221.4 286.0 221.4Q288.6 221.4 290.1 223.8Q291.6 226.2 291.6 230.4Q291.6 237.6 288.2 242.8Q282.8 251.2 274.0 256.1Q265.2 261.0 253.8 261.0Q234.8 261.0 224.10000000000002 249.9Q213.4 238.8 213.4 220.6Z" fill="#FFFFFF" mask="url(#sgn-c1)"></path><path d="M299.2 199.0Q299.2 193.6 301.9 191.0Q304.6 188.39999999999998 309.8 188.0L350.8 184.0Q355.8 183.6 358.5 186.5Q361.20000000000005 189.39999999999998 361.20000000000005 195.0Q361.20000000000005 205.8 350.8 206.8L309.8 210.8Q305.0 211.2 302.1 208.0Q299.2 204.8 299.2 199.0Z" fill="#FFFFFF" mask="url(#sgn-hy)"></path><path d="M378.40000000000003 227.4Q378.40000000000003 201.4 385.8 178.0Q387.6 172.2 391.70000000000005 169.5Q395.8 166.8 403.20000000000005 166.8Q407.20000000000005 166.8 408.80000000000007 167.8Q410.40000000000003 168.8 410.40000000000003 171.6Q410.40000000000003 174.8 407.40000000000003 186.0Q405.40000000000003 194.0 404.20000000000005 199.9Q403.00000000000006 205.8 402.20000000000005 214.6Q407.6 199.0 415.1 188.2Q422.6 177.39999999999998 430.5 172.1Q438.40000000000003 166.8 445.40000000000003 166.8Q452.40000000000003 166.8 455.30000000000007 170.0Q458.20000000000005 173.2 458.20000000000005 179.8Q458.20000000000005 186.2 454.40000000000003 203.0Q452.80000000000007 210.2 452.20000000000005 213.8Q462.20000000000005 189.2 474.40000000000003 178.0Q486.6 166.8 497.20000000000005 166.8Q510.20000000000005 166.8 510.20000000000005 179.8Q510.20000000000005 187.6 505.80000000000007 208.0Q502.0 225.4 502.0 231.0Q502.0 239.0 507.80000000000007 239.0Q511.80000000000007 239.0 517.3000000000001 234.1Q522.8000000000001 229.2 532.0 218.2Q534.4000000000001 215.4 537.4000000000001 215.4Q540.0 215.4 541.5 217.8Q543.0 220.2 543.0 224.4Q543.0 232.4 539.2 236.8Q530.6 247.4 520.7 254.2Q510.80000000000007 261.0 498.20000000000005 261.0Q488.00000000000006 261.0 482.80000000000007 255.1Q477.6 249.2 477.6 238.0Q477.6 232.4 480.40000000000003 218.0Q483.00000000000006 205.4 483.00000000000006 200.6Q483.00000000000006 197.4 480.80000000000007 197.4Q478.20000000000005 197.4 473.40000000000003 204.10000000000002Q468.6 210.8 463.80000000000007 221.8Q459.00000000000006 232.8 456.00000000000006 245.0Q453.80000000000007 254.6 450.9000000000001 257.8Q448.00000000000006 261.0 441.6 261.0Q435.00000000000006 261.0 431.70000000000005 254.7Q428.40000000000003 248.4 428.40000000000003 239.4Q428.40000000000003 231.8 430.40000000000003 217.4Q432.00000000000006 204.6 432.00000000000006 200.6Q432.00000000000006 197.4 429.80000000000007 197.4Q426.80000000000007 197.4 422.20000000000005 204.60000000000002Q417.6 211.8 413.30000000000007 223.0Q409.00000000000006 234.2 406.40000000000003 245.0Q404.20000000000005 254.4 401.30000000000007 257.7Q398.40000000000003 261.0 392.20000000000005 261.0Q384.6 261.0 381.5 253.0Q378.40000000000003 245.0 378.40000000000003 227.4Z" fill="#FFFFFF" mask="url(#sgn-m)"></path><path d="M523.6 220.6Q523.6 204.4 530.0 192.2Q536.4000000000001 180.0 546.6000000000001 173.4Q556.8000000000001 166.8 568.0 166.8Q579.0 166.8 585.1 173.3Q591.2 179.8 591.2 190.0Q591.2 198.4 587.5 204.2Q583.8000000000001 210.0 577.8000000000001 210.0Q574.0 210.0 571.7 208.2Q569.4000000000001 206.4 569.4000000000001 203.2Q569.4000000000001 201.8 569.8000000000001 200.0Q570.2 198.2 570.4000000000001 197.4Q571.4000000000001 194.39999999999998 571.4000000000001 191.8Q571.4000000000001 189.2 570.1000000000001 187.79999999999998Q568.8000000000001 186.39999999999998 566.4000000000001 186.39999999999998Q561.8000000000001 186.39999999999998 557.8000000000001 190.5Q553.8000000000001 194.6 551.4000000000001 201.6Q549.0 208.6 549.0 217.0Q549.0 240.2 569.2 240.2Q577.4000000000001 240.2 586.9000000000001 234.7Q596.4000000000001 229.2 605.6 218.2Q608.0 215.4 611.0 215.4Q613.6 215.4 615.1 217.8Q616.6 220.2 616.6 224.4Q616.6 232.0 612.8000000000001 236.8Q603.4000000000001 248.4 590.3000000000001 254.7Q577.2 261.0 565.0 261.0Q545.4000000000001 261.0 534.5 249.9Q523.6 238.8 523.6 220.6Z" fill="#FFFFFF" mask="url(#sgn-c2)"></path><path d="M631.0000000000001 261.0Q628.4000000000001 299.6 619.2 325.5Q610.0000000000001 351.4 592.2 351.4Q581.4000000000001 351.4 576.2 343.6Q571.0000000000001 335.8 571.0000000000001 322.0Q571.0000000000001 302.4 580.0000000000001 276.29999999999995Q589.0000000000001 250.2 607.8000000000001 218.8Q607.8000000000001 189.6 607.4000000000001 178.2Q607.2 172.39999999999998 612.0 169.0Q616.8000000000001 165.6 624.0000000000001 165.6Q628.2 165.6 630.1000000000001 167.3Q632.0000000000001 169.0 632.2 174.0Q632.2 179.0 632.4000000000001 181.39999999999998Q638.8000000000001 173.39999999999998 645.0 169.89999999999998Q651.2 166.39999999999998 658.2 166.39999999999998Q669.4000000000001 166.39999999999998 676.5000000000001 175.39999999999998Q683.6000000000001 184.39999999999998 683.6000000000001 199.0Q683.6000000000001 214.8 676.3000000000002 228.9Q669.0000000000001 243.0 656.9000000000001 251.8Q644.8000000000001 260.6 631.0000000000001 261.0ZM658.6 198.8Q658.6 192.8 656.2 189.7Q653.8000000000001 186.6 649.8000000000001 186.6Q642.6 186.6 632.4000000000001 201.8Q632.2 210.6 632.2 227.6Q632.2 236.8 632.0000000000001 241.8Q639.2 240.2 645.3000000000001 233.89999999999998Q651.4000000000001 227.6 655.0 218.3Q658.6 209.0 658.6 198.8ZM607.4000000000001 249.8Q598.8000000000001 269.8 593.8000000000001 288.0Q588.8000000000001 306.2 588.8000000000001 318.6Q588.8000000000001 325.0 590.3000000000001 328.4Q591.8000000000001 331.8 593.8000000000001 331.8Q599.2 331.8 602.8000000000001 308.3Q606.4000000000001 284.8 607.4000000000001 249.8Z" fill="#FFFFFF" mask="url(#sgn-p)"></path></svg>
+  </div>
+
+  <div class="hero">
+    <h1 id="title">Sign in to UBC</h1>
+    <p class="lede" id="lede" hidden>You can close this page and go back to Claude.</p>
     <button id="signin" class="btn primary" type="button">
       <span class="spin" id="spin" aria-hidden="true" hidden></span>
       <span id="signin-label">Sign in with CWL</span>
     </button>
-  </header>
-  <p class="hint" id="hint">A window opens on UBC's login page. Type your CWL password
-    and approve Duo there. This page never sees your password.</p>
-  <div id="msg" class="msg" role="status" aria-live="polite"></div>
-
-  <div class="panels">
-    <section class="panel" aria-labelledby="h-signin">
-      <h2 id="h-signin">Sign-in</h2>
-      <dl>
-        <div class="row"><dt>Canvas</dt><dd id="canvas" class="muted">Checking…</dd>
-          <dd class="sub" id="canvas-sub"></dd></div>
-        <div class="row"><dt>Piazza</dt><dd id="piazza" class="muted">Checking…</dd>
-          <dd class="sub" id="piazza-sub"></dd></div>
-        <div class="row"><dt>Duo</dt><dd id="duo" class="muted">Checking…</dd>
-          <dd class="sub" id="duo-sub"></dd></div>
-      </dl>
-    </section>
-
-    <section class="panel" aria-labelledby="h-installs">
-      <h2 id="h-installs">Installed in</h2>
-      <dl>
-        <div class="row"><dt>Claude Desktop</dt><dd id="desktop" class="muted">Checking…</dd>
-          <dd class="sub" id="desktop-sub"></dd></div>
-        <div class="row"><dt>Claude Code</dt><dd id="code" class="muted">Checking…</dd>
-          <dd class="sub" id="code-sub"></dd></div>
-      </dl>
-      <button id="enable" class="btn secondary" type="button" hidden>
-        Make available in all Claude Code projects</button>
-    </section>
+    <p class="hint" id="hint">Opens UBC's login page. This page never sees your password.</p>
   </div>
 
+  <div id="msg" class="msg" role="status" aria-live="polite"></div>
+
+  <section class="card" aria-label="Status">
+    <h2 id="h-signin">Sign-in</h2>
+    <ul aria-labelledby="h-signin">
+      <li>
+        <span class="tile" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 6.5c-1.6-1.2-3.8-1.8-6.5-1.8v12.6c2.7 0 4.9.6 6.5 1.8 1.6-1.2 3.8-1.8 6.5-1.8V4.7c-2.7 0-4.9.6-6.5 1.8z"/><path d="M12 6.5v12.6"/></svg></span>
+        <div class="what"><div class="name">Canvas</div><div class="sub" id="canvas-sub"></div></div>
+        <span class="state" id="canvas">Checking…</span>
+      </li>
+      <li>
+        <span class="tile" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-7l-4 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/><path d="M10.3 9.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.3"/><path d="M12 14.3v.1"/></svg></span>
+        <div class="what"><div class="name">Piazza</div><div class="sub" id="piazza-sub"></div></div>
+        <span class="state" id="piazza">Checking…</span>
+      </li>
+      <li>
+        <span class="tile" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5l7 2.6v5.2c0 4.3-2.8 7.5-7 9.2-4.2-1.7-7-4.9-7-9.2V6.1l7-2.6z"/><path d="M9 12l2.2 2.2 4-4.2"/></svg></span>
+        <div class="what"><div class="name">Duo</div><div class="sub" id="duo-sub"></div></div>
+        <span class="state" id="duo">Checking…</span>
+      </li>
+    </ul>
+    <h2 id="h-installs">Installed in</h2>
+    <ul aria-labelledby="h-installs">
+      <li>
+        <span class="tile" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M7.5 10l2.8 2.3-2.8 2.3"/><path d="M12.5 14.8h4"/></svg></span>
+        <div class="what"><div class="name">Claude Code</div><div class="sub" id="code-sub"></div></div>
+        <span class="state" id="code">Checking…</span>
+      </li>
+      <li>
+        <span class="tile" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M9 20h6"/><path d="M12 16v4"/></svg></span>
+        <div class="what"><div class="name">Claude Desktop</div><div class="sub" id="desktop-sub"></div></div>
+        <span class="state" id="desktop">Checking…</span>
+      </li>
+    </ul>
+    <button id="enable" class="btn wide" type="button" hidden>
+      Make available in all Claude Code projects</button>
+  </section>
+
   <footer>
-    <button id="signout" class="link" type="button">Sign out</button>
-    <span aria-hidden="true">·</span>
-    <button id="forget" class="link" type="button">Forget this device</button>
-    <span id="offline" hidden>· Can't reach the UBC helper. Is Claude still open?</span>
+    <div class="actions">
+      <button id="signout" class="link" type="button">Sign out</button>
+      <button id="forget" class="link" type="button">Forget this device</button>
+    </div>
+    <p id="offline" hidden>Can't reach the UBC helper. Is Claude still open?</p>
+    <p class="credit-line"><span>&copy; 2026</span><span aria-hidden="true">&middot;</span><a class="credit" href="https://github.com/jx4e/ubc-mcp" target="_blank" rel="noopener noreferrer">Made by&nbsp;<b>@jx4e</b></a></p>
   </footer>
 </main>
 <script>
@@ -135,10 +196,11 @@ function fmtDate(iso) {
   return date.toLocaleDateString(undefined, opts);
 }
 
+// The status text sits beside a coloured dot: cls picks the dot (ok, bad, warn, or grey).
 function set(id, text, cls, sub, title) {
   const el = $(id);
   el.textContent = text;
-  el.className = cls || '';
+  el.className = 'state ' + (cls || '');
   el.title = title || '';
   $(id + '-sub').textContent = sub || '';
 }
@@ -150,13 +212,13 @@ function folderName(path) {
 // One function decides what is on screen, from one state object.
 function render(s) {
   const c = s.canvas, working = c.state === 'working';
-  if (working) set('canvas', '✓ Working', 'ok', 'Signed in ' + fmtDate(c.saved));
+  if (working) set('canvas', 'Working', 'ok', 'Signed in ' + fmtDate(c.saved));
   else if (c.state === 'expired') set('canvas', 'Expired', 'bad', 'Signed in ' + fmtDate(c.saved) + ' · ran out');
   else if (c.state === 'unreachable') set('canvas', "Can't reach Canvas", 'warn', 'Check your connection, or try again in a few minutes');
   else set('canvas', 'Not signed in', 'muted');
 
   const p = s.piazza.state;
-  if (p === 'ready') set('piazza', '✓ Ready', 'ok');
+  if (p === 'ready') set('piazza', 'Ready', 'ok');
   else if (p === 'first_use') set('piazza', 'Signs in on first use', 'muted');
   else set('piazza', 'Needs Canvas', c.state === 'expired' ? 'bad' : 'muted');
 
@@ -166,12 +228,12 @@ function render(s) {
            "You won't need to approve Duo until then.");
 
   const i = s.installs;
-  if (i.desktop === 'yes') set('desktop', '✓ Installed', 'ok', 'Available in all chats');
+  if (i.desktop === 'yes') set('desktop', 'Installed', 'ok', 'Available in all chats');
   else if (i.desktop === 'no') set('desktop', 'Not installed', 'muted');
   else set('desktop', "Couldn't check", 'warn');
 
-  if (i.code === 'user') set('code', '✓ Everywhere', 'ok', 'Available in every project');
-  else if (i.code === 'plugin') set('code', '✓ Everywhere', 'ok', 'Installed as a plugin');
+  if (i.code === 'user') set('code', 'Everywhere', 'ok', 'Available in every project');
+  else if (i.code === 'plugin') set('code', 'Everywhere', 'ok', 'Installed as a plugin');
   else if (i.code === 'project') set('code', 'Only in ' + i.code_projects.map(folderName).join(', '),
                                      'warn', '', i.code_projects.join('\n'));
   else if (i.code === 'no') set('code', 'Not installed', 'muted');
@@ -181,7 +243,9 @@ function render(s) {
   const si = s.sign_in, key = si.state + '|' + si.message;
   if (key !== lastSignIn) {
     lastSignIn = key;
-    if (si.state !== 'idle') note = {text: si.message, kind: si.state === 'ok' ? 'ok' : si.state === 'error' ? 'error' : ''};
+    // A finished sign-in needs no message: the heading already says so.
+    if (si.state === 'ok') note = {text: '', kind: ''};
+    else if (si.state !== 'idle') note = {text: si.message, kind: si.state === 'error' ? 'error' : ''};
   }
   const waiting = si.state === 'running' || si.state === 'downloading' || si.state === 'elsewhere';
   const btn = $('signin');
@@ -189,11 +253,13 @@ function render(s) {
   btn.className = 'btn ' + (working && !waiting ? 'secondary' : 'primary');
   $('spin').hidden = !waiting;
   $('signin-label').textContent =
-    si.state === 'running' ? 'Finish signing in in the window that opened…'
+    si.state === 'running' ? 'Waiting for you to sign in…'
     : si.state === 'downloading' ? 'Getting the sign-in browser ready…'
-    : si.state === 'elsewhere' ? 'Signing in in another window…'
+    : si.state === 'elsewhere' ? 'Signing in from another window…'
     : working ? 'Sign in again' : 'Sign in with CWL';
   $('hint').hidden = working || waiting;
+  $('title').textContent = working ? "You're signed in!" : 'Sign in to UBC';
+  $('lede').hidden = !working;
 
   $('signout').disabled = busy || (c.state === 'never' && p !== 'ready');
   $('forget').disabled = busy || waiting;
