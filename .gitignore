@@ -7,3 +7,5 @@ sessions/
 .DS_Store
 *.egg-info/
 dist/
+
+.superpowers/
