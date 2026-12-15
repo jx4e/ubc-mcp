@@ -2,10 +2,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from ubc_mcp.auth.errors import SessionExpired
+from ubc_mcp.auth.errors import SessionExpired, SignInRequired
 from ubc_mcp.auth.session import Session
 from ubc_mcp.auth.stores import FileSessionStore
-from ubc_mcp.server import auth_status, logout, ubc_logout, with_piazza
+import ubc_mcp.server as server_module
+from ubc_mcp.server import SIGN_IN_NEVER, logout, ubc_logout, with_piazza
 
 
 def _session(service="piazza"):
@@ -96,7 +97,7 @@ async def test_logout_all_services_removes_the_piazza_session(tmp_path):
     store = FileSessionStore(tmp_path)
     store.save(_session("canvas"))
     store.save(_session("piazza"))
-    message = await logout(user_id="jake", sessions=store, credentials=_NoCreds())
+    message = await logout(user_id="jake", sessions=store)
     assert store.load("jake", "piazza") is None
     assert "piazza" in message
 
@@ -105,7 +106,7 @@ async def test_logout_piazza_only_keeps_canvas(tmp_path):
     store = FileSessionStore(tmp_path)
     store.save(_session("canvas"))
     store.save(_session("piazza"))
-    await logout("piazza", user_id="jake", sessions=store, credentials=_NoCreds())
+    await logout("piazza", user_id="jake", sessions=store)
     assert store.load("jake", "piazza") is None
     assert store.load("jake", "canvas") is not None
 
@@ -113,7 +114,7 @@ async def test_logout_piazza_only_keeps_canvas(tmp_path):
 async def test_ubc_logout_accepts_piazza(monkeypatch):
     seen = {}
 
-    async def fake_logout(service, forget_password):
+    async def fake_logout(service, forget_device):
         seen["service"] = service
         return "ok"
 
@@ -122,15 +123,16 @@ async def test_ubc_logout_accepts_piazza(monkeypatch):
     assert seen["service"] == "piazza"
 
 
-async def test_auth_status_reports_piazza(tmp_path):
-    store = FileSessionStore(tmp_path)
-    out = await auth_status(user_id="jake", sessions=store)
-    assert "piazza: never signed in" in out
-    store.save(_session("piazza"))
-    out = await auth_status(user_id="jake", sessions=store)
-    assert "piazza: session saved" in out
+async def test_piazza_tool_without_canvas_returns_sign_in_message(env, monkeypatch):
+    class Page:
+        async def open(self, *, force):
+            return "http://127.0.0.1:9/status/t"
 
+    async def no_canvas(ctx, fn, user_id=None):
+        raise SignInRequired("no canvas", never=True)
 
-class _NoCreds:
-    def delete(self, user_id):
-        pass
+    monkeypatch.setattr("ubc_mcp.server._status_page", lambda: Page())
+    monkeypatch.setattr("ubc_mcp.server.with_canvas", no_canvas)
+    monkeypatch.setattr("ubc_mcp.server.current_user_id", lambda: "jake")
+    out = await server_module.ubc_piazza_classes()
+    assert out == SIGN_IN_NEVER.format(url="http://127.0.0.1:9/status/t")

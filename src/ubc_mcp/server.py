@@ -5,24 +5,15 @@ storage_state. The status tool below reports only names, dates, and counts.
 """
 
 import getpass
-from datetime import UTC, datetime
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 from mcp.server.mcpserver import Context, MCPServer
 
-from .auth.elicit import McpLoginSurface
-from .auth.errors import SessionExpired, UbcAuthError
-from .auth.flow import ensure_session
-from .auth.providers import (
-    ChainCredentialProvider,
-    EnvCredentialProvider,
-    FileCredentialProvider,
-)
-from .auth.stores import (
-    CredentialStore,
-    FileCredentialStore,
-    FileSessionStore,
-    SessionStore,
-)
+from .auth.errors import SessionExpired, SignInRequired, UbcAuthError
+from .auth.flow import probe_session
+from .auth.manual import PlaywrightWindow, forget_device as forget_device_record
+from .auth.stores import FileSessionStore, SessionStore, default_root, remove_legacy_credentials
 from .auth.targets import TARGETS, get_target
 from .canvas import tools as canvas_tools
 from .canvas.client import CanvasClient
@@ -35,13 +26,27 @@ from .sites import tools as site_tools
 from .sites.dates import Term
 from .sites.errors import SiteError
 from .sites.fetch import SiteFetcher
+from .status.installs import desktop_config_path, detect_installs
+from .status.page import StatusPage
+from .status.snapshot import build_status, summary_text
+
+@asynccontextmanager
+async def _lifespan(_app):
+    try:
+        yield
+    finally:
+        if _page is not None:
+            await _page.aclose()
+
 
 server = MCPServer(
     name="ubc",
+    lifespan=_lifespan,
     instructions=(
         "Unofficial access to UBC services behind CWL single sign-on. "
-        "Call ubc_login before other UBC tools; it is a no-op when a valid "
-        "session already exists."
+        "Signing in happens by hand on a local status page; when a tool says "
+        "you are signed out, pass its link on to the user and ask again once "
+        "they have signed in."
     ),
 )
 
@@ -49,6 +54,19 @@ server = MCPServer(
 # Piazza is not a CWL target: its session comes from a launch through
 # Canvas, so it lives beside TARGETS rather than in it.
 PIAZZA = "piazza"
+
+SIGN_IN_EXPIRED = (
+    "Your UBC sign-in has expired. I've opened your UBC status page \u2014 "
+    "click Sign in with CWL, then ask me again. If it didn't open: {url}"
+)
+SIGN_IN_NEVER = (
+    "You're not signed in to UBC yet. I've opened your UBC status page \u2014 "
+    "click Sign in with CWL, then ask me again. If it didn't open: {url}"
+)
+STATUS_OPENED = (
+    "I've opened your UBC status page \u2014 click Sign in with CWL, then ask "
+    "me again. If it didn't open: {url}"
+)
 
 
 def current_user_id() -> str:
@@ -62,73 +80,74 @@ def _default_sessions() -> SessionStore:
     return FileSessionStore()
 
 
-def _default_credentials() -> CredentialStore:
-    return FileCredentialStore()
+_page: StatusPage | None = None
 
 
-async def login(service: str, ctx: Context, user_id: str | None = None) -> str:
+def _status_page() -> StatusPage:
+    global _page
+    if _page is None:
+        _page = StatusPage(
+            user_id=current_user_id(),
+            sessions=_default_sessions(),
+            root=default_root(),
+            claude_json=Path.home() / ".claude.json",
+            desktop_json=desktop_config_path(),
+            window=PlaywrightWindow(),
+        )
+    return _page
+
+
+def _installs():
+    return detect_installs(Path.home() / ".claude.json", desktop_config_path())
+
+
+async def sign_in_message(exc: SignInRequired) -> str:
+    url = await _status_page().open(force=False)
+    return (SIGN_IN_NEVER if exc.never else SIGN_IN_EXPIRED).format(url=url)
+
+
+async def login(service: str, user_id: str | None = None) -> str:
     """Tool body, separated from registration so it is testable directly."""
     target = get_target(service)
     user_id = user_id or current_user_id()
-    surface = McpLoginSurface(ctx)
-    credentials = ChainCredentialProvider([
-        EnvCredentialProvider(),
-        FileCredentialProvider(_default_credentials()),
-    ])
-    await ensure_session(
-        user_id,
-        target,
-        sessions=_default_sessions(),
-        credentials=credentials,
-        surface=surface,
-    )
-    return f"Signed in to {service}."
+    session = _default_sessions().load(user_id, target.name)
+    if session is not None and await probe_session(session, target):
+        return f"Already signed in to {service}."
+    url = await _status_page().open(force=True)
+    return STATUS_OPENED.format(url=url)
 
 
 async def auth_status(
     user_id: str | None = None,
     sessions: SessionStore | None = None,
+    root: Path | None = None,
+    installs=None,
 ) -> str:
-    sessions = sessions or _default_sessions()
-    user_id = user_id or current_user_id()
-    lines = []
-    for name in sorted(TARGETS):
-        session = sessions.load(user_id, name)
-        if session is None:
-            lines.append(f"{name}: never signed in")
-            continue
-        expires = session.duo_trust_expires_at()
-        if expires is None:
-            trust = "Duo trust not established (next sign-in will send a push)"
-        else:
-            days = max(0, (expires - datetime.now(UTC)).days)
-            trust = f"Duo trust valid for {days} day(s)"
-        lines.append(f"{name}: session saved {session.created_at:%Y-%m-%d}; {trust}")
-    piazza = sessions.load(user_id, PIAZZA)
-    if piazza is None:
-        lines.append(f"{PIAZZA}: never signed in (signs in through Canvas when first used)")
-    else:
-        lines.append(f"{PIAZZA}: session saved {piazza.created_at:%Y-%m-%d}")
-    return "\n".join(lines)
+    status = await build_status(
+        user_id or current_user_id(),
+        sessions=sessions or _default_sessions(),
+        root=root or default_root(),
+        installs=installs or _installs,
+    )
+    return summary_text(status)
 
 
 async def logout(
     service: str | None = None,
-    forget_password: bool = False,
+    forget_device: bool = False,
     user_id: str | None = None,
     sessions: SessionStore | None = None,
-    credentials: CredentialStore | None = None,
+    root: Path | None = None,
 ) -> str:
     sessions = sessions or _default_sessions()
-    credentials = credentials or _default_credentials()
     user_id = user_id or current_user_id()
     names = [service] if service else [*sorted(TARGETS), PIAZZA]
     for name in names:
         sessions.delete(user_id, name)
     message = f"Signed out of {', '.join(names)}."
-    if forget_password:
-        credentials.delete(user_id)
-        message += " Stored CWL password deleted."
+    if forget_device:
+        forget_device_record(root or default_root())
+        message += " This device is forgotten; Duo will ask next time."
     return message
 
 
@@ -145,81 +164,77 @@ def _unknown_logout_service_message(service: str) -> str:
 
 @server.tool(name="ubc_login")
 async def ubc_login(service: str = "canvas", ctx: Context | None = None) -> str:
-    """Ensure a valid UBC session, prompting for sign-in only if needed."""
+    """Check the UBC sign-in; if it isn't working, open the status page so the user can sign in."""
     try:
         get_target(service)
     except KeyError:
         return _unknown_service_message(service)
     try:
-        return await login(service, ctx)
+        return await login(service)
     except UbcAuthError as exc:
         return str(exc)
 
 
+@server.tool(name="ubc_status")
+async def ubc_status() -> str:
+    """Open the UBC status page in the browser: where ubc-mcp is installed, whether you're signed in, and a button to sign in."""
+    status = await build_status(
+        current_user_id(), sessions=_default_sessions(),
+        root=default_root(), installs=_installs,
+    )
+    url = await _status_page().open(force=True)
+    return summary_text(status) + "\n\nStatus page: " + url
+
+
 @server.tool(name="ubc_auth_status")
 async def ubc_auth_status() -> str:
-    """Report which UBC services have a saved session and Duo trust window."""
+    """Report whether UBC services are signed in and how long Duo remembers this device."""
     return await auth_status()
 
 
 @server.tool(name="ubc_logout")
-async def ubc_logout(service: str | None = None, forget_password: bool = False) -> str:
-    """Delete saved UBC sessions, and optionally the stored CWL password."""
+async def ubc_logout(service: str | None = None, forget_device: bool = False) -> str:
+    """Delete saved UBC sessions, and optionally forget this device so Duo asks again."""
     if service is not None and service != PIAZZA:
         try:
             get_target(service)
         except KeyError:
             return _unknown_logout_service_message(service)
-    return await logout(service, forget_password)
+    return await logout(service, forget_device)
 
 
 async def with_canvas(ctx: Context, fn, user_id: str | None = None):
-    """Run `fn(client)` against Canvas, signing in first if needed.
+    """Run `fn(client)` against Canvas with the stored session.
 
-    Authentication is transparent: with a valid session this costs a ~100ms
-    probe and no browser. Without one, the sign-in flow runs, which is why
-    these tools take `ctx` — the page reaches the user through URL-mode
-    elicitation.
-
-    A session can pass its probe and still 401 moments later, so a
-    `SessionExpired` from the call itself earns exactly one retry: the stored
-    session is deleted so the retry cannot re-probe the same dead one, and a
-    genuinely broken session raises rather than looping.
+    Never signs in: that is the user's click on the status page. With no
+    session, or one that fails its probe, or one that 401s mid-call (the
+    session is deleted so it is not probed again), raises `SignInRequired`.
     """
     target = get_target("canvas")
     user_id = user_id or current_user_id()
     sessions = _default_sessions()
-    surface = McpLoginSurface(ctx)
-    credentials = ChainCredentialProvider([
-        EnvCredentialProvider(),
-        FileCredentialProvider(_default_credentials()),
-    ])
-
-    for attempt in (1, 2):
-        session = await ensure_session(
-            user_id, target, sessions=sessions,
-            credentials=credentials, surface=surface,
-        )
-        client = CanvasClient(session)
-        try:
-            return await fn(client)
-        except SessionExpired:
-            if attempt == 2:
-                raise
-            sessions.delete(user_id, target.name)
-        finally:
-            await client.aclose()
-
-    raise SessionExpired("The Canvas session could not be renewed.")
+    session = sessions.load(user_id, target.name)
+    if session is None:
+        raise SignInRequired("Not signed in to Canvas.", never=True)
+    if not await probe_session(session, target):
+        raise SignInRequired("The Canvas sign-in has expired.", never=False)
+    client = CanvasClient(session)
+    try:
+        return await fn(client)
+    except SessionExpired:
+        sessions.delete(user_id, target.name)
+        raise SignInRequired("The Canvas sign-in has expired.", never=False)
+    finally:
+        await client.aclose()
 
 
 async def with_piazza(ctx: Context, fn, user_id: str | None = None):
-    """Run `fn(client)` against Piazza, signing in through Canvas if needed.
+    """Run `fn(client)` against Piazza, launching through Canvas if needed.
 
     There is no probe: Piazza reports an expired session in the body of the
     first call, which costs nothing extra. That `SessionExpired` earns one
     retry with the stored session deleted, so the retry relaunches from
-    Canvas (renewing Canvas itself the usual way if that has lapsed too).
+    Canvas (raising SignInRequired if Canvas has lapsed too).
     """
     user_id = user_id or current_user_id()
     sessions = _default_sessions()
@@ -248,11 +263,13 @@ async def with_piazza(ctx: Context, fn, user_id: str | None = None):
 async def ubc_canvas_courses(
     active_only: bool = True, full: bool = False, ctx: Context | None = None
 ) -> list[dict] | str:
-    """List the user's Canvas courses. Signs in automatically if needed."""
+    """List the user's Canvas courses. Needs a UBC sign-in; if there isn't one, opens the status page."""
     try:
         return await with_canvas(
             ctx, lambda c: canvas_tools.courses(c, active_only=active_only, full=full)
         )
+    except SignInRequired as exc:
+        return await sign_in_message(exc)
     except UbcAuthError as exc:
         return str(exc)
 
@@ -266,6 +283,8 @@ async def ubc_canvas_assignments(
         return await with_canvas(
             ctx, lambda c: canvas_tools.assignments(c, course_id, full=full)
         )
+    except SignInRequired as exc:
+        return await sign_in_message(exc)
     except UbcAuthError as exc:
         return str(exc)
 
@@ -284,6 +303,8 @@ async def ubc_canvas_grades(
         return await with_canvas(
             ctx, lambda c: canvas_tools.grades(c, course_id, full=full)
         )
+    except SignInRequired as exc:
+        return await sign_in_message(exc)
     except UbcAuthError as exc:
         return str(exc)
 
@@ -301,6 +322,8 @@ async def ubc_canvas_announcements(
                 c, course_id, since_days=since_days, full=full
             ),
         )
+    except SignInRequired as exc:
+        return await sign_in_message(exc)
     except UbcAuthError as exc:
         return str(exc)
 
@@ -314,6 +337,8 @@ async def ubc_canvas_modules(
         return await with_canvas(
             ctx, lambda c: canvas_tools.modules(c, course_id, full=full)
         )
+    except SignInRequired as exc:
+        return await sign_in_message(exc)
     except UbcAuthError as exc:
         return str(exc)
 
@@ -335,6 +360,8 @@ async def ubc_whats_due(
         return await with_canvas(
             ctx, lambda c: digest.whats_due(c, fetcher, days=days, full=full)
         )
+    except SignInRequired as exc:
+        return await sign_in_message(exc)
     except (UbcAuthError, SiteError) as exc:
         return str(exc)
     finally:
@@ -369,12 +396,14 @@ async def ubc_course_schedule(
 async def ubc_piazza_classes(
     current_only: bool = True, full: bool = False, ctx: Context | None = None
 ) -> list[dict] | str:
-    """List your Piazza classes, this term's by default. Signs in to Piazza
-    through Canvas automatically; no Piazza password is involved."""
+    """List your Piazza classes, this term's by default. Reaches Piazza
+    through your Canvas sign-in; no Piazza password is involved."""
     try:
         return await with_piazza(
             ctx, lambda c: piazza_tools.classes(c, current_only=current_only, full=full)
         )
+    except SignInRequired as exc:
+        return await sign_in_message(exc)
     except (UbcAuthError, PiazzaError) as exc:
         return str(exc)
 
@@ -395,6 +424,8 @@ async def ubc_piazza_feed(
                 limit=limit, full=full,
             ),
         )
+    except SignInRequired as exc:
+        return await sign_in_message(exc)
     except (UbcAuthError, PiazzaError) as exc:
         return str(exc)
 
@@ -410,6 +441,8 @@ async def ubc_piazza_post(
         return await with_piazza(
             ctx, lambda c: piazza_tools.post(c, course, number, full=full)
         )
+    except SignInRequired as exc:
+        return await sign_in_message(exc)
     except (UbcAuthError, PiazzaError) as exc:
         return str(exc)
 
@@ -424,11 +457,14 @@ async def ubc_piazza_search(
         return await with_piazza(
             ctx, lambda c: piazza_tools.search(c, course, query, full=full)
         )
+    except SignInRequired as exc:
+        return await sign_in_message(exc)
     except (UbcAuthError, PiazzaError) as exc:
         return str(exc)
 
 
 def main() -> None:
+    remove_legacy_credentials(default_root())
     server.run()
 
 

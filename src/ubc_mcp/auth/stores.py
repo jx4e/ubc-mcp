@@ -129,3 +129,12 @@ class FileCredentialStore:
         data = self._all()
         if data.pop(user_id, None) is not None:
             _write_private(self.path, data, self.root)
+
+
+def remove_legacy_credentials(root: Path) -> bool:
+    """Delete the stored-password file from earlier versions. True if one was removed."""
+    path = Path(root) / "credentials.json"
+    if not path.exists():
+        return False
+    path.unlink()
+    return True
