@@ -522,3 +522,112 @@ def test_cleared_domains_include_instructure_login_cookies():
     assert set(ubc_cookie_domains(cookies)) == {
         "7999a62a.yul.login.instructure.com", ".instructure.com", "sso.canvaslms.com",
     }
+
+
+# --- sign-in window placement ---
+
+from ubc_mcp.auth.manual import centre_window, centred_bounds  # noqa: E402
+
+SCREEN = {"left": 0, "top": 25, "width": 1440, "height": 875}
+
+
+def test_centred_bounds_centres_the_window_on_the_screen():
+    assert centred_bounds(SCREEN, (520, 760)) == {
+        "left": 460, "top": 25 + 57, "width": 520, "height": 760,
+    }
+
+
+def test_centred_bounds_shrinks_to_a_small_screen():
+    small = {"left": 0, "top": 0, "width": 400, "height": 600}
+    assert centred_bounds(small, (520, 760)) == {"left": 0, "top": 0, "width": 400, "height": 600}
+
+
+def test_centred_bounds_respects_a_screen_offset():
+    second = {"left": 1440, "top": 0, "width": 1920, "height": 1080}
+    b = centred_bounds(second, (520, 760))
+    assert b["left"] == 1440 + 700 and b["top"] == 160
+
+
+class _FakeCDP:
+    def __init__(self, fail_on=None):
+        self.sent, self.detached, self.fail_on = [], False, fail_on
+
+    async def send(self, method, params=None):
+        if method == self.fail_on:
+            raise RuntimeError("not supported")
+        self.sent.append((method, params))
+        return {"windowId": 7} if method == "Browser.getWindowForTarget" else {}
+
+    async def detach(self):
+        self.detached = True
+
+
+class _FakePage:
+    async def evaluate(self, _js):
+        return SCREEN
+
+
+class _FakeContext:
+    def __init__(self, cdp):
+        self.cdp = cdp
+
+    async def new_cdp_session(self, _page):
+        return self.cdp
+
+
+async def test_centre_window_moves_the_window_to_the_centre():
+    cdp = _FakeCDP()
+    await centre_window(_FakeContext(cdp), _FakePage())
+    assert cdp.sent[-1] == ("Browser.setWindowBounds", {"windowId": 7, "bounds": centred_bounds(SCREEN)})
+    assert cdp.detached
+
+
+async def test_centre_window_failure_is_swallowed_and_detaches():
+    cdp = _FakeCDP(fail_on="Browser.setWindowBounds")
+    await centre_window(_FakeContext(cdp), _FakePage())  # must not raise
+    assert cdp.detached
+
+
+async def test_centre_window_without_cdp_support_does_not_raise():
+    class NoCDP:
+        async def new_cdp_session(self, _page):
+            raise RuntimeError("CDP sessions are only supported in Chromium")
+    await centre_window(NoCDP(), _FakePage())
+
+
+# --- cursor in the CWL username box ---
+
+from ubc_mcp.auth.manual import CWL_USERNAME, focus_username  # noqa: E402
+
+
+class _FocusPage:
+    def __init__(self, has_box=True, fail=False):
+        self.has_box, self.fail, self.calls = has_box, fail, []
+
+    async def query_selector(self, selector):
+        self.calls.append(("query", selector))
+        return object() if self.has_box else None
+
+    async def bring_to_front(self):
+        if self.fail:
+            raise RuntimeError("target closed")
+        self.calls.append(("front",))
+
+    async def focus(self, selector):
+        self.calls.append(("focus", selector))
+
+
+async def test_focus_username_brings_the_window_forward_and_focuses_the_box():
+    page = _FocusPage()
+    await focus_username(page)
+    assert page.calls == [("query", CWL_USERNAME), ("front",), ("focus", CWL_USERNAME)]
+
+
+async def test_focus_username_leaves_pages_without_the_box_alone():
+    page = _FocusPage(has_box=False)
+    await focus_username(page)
+    assert page.calls == [("query", CWL_USERNAME)]
+
+
+async def test_focus_username_never_raises():
+    await focus_username(_FocusPage(fail=True))
