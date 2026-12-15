@@ -87,10 +87,8 @@ def _make(tmp_path, window=None, probe=None, clock=None, opened=None):
     return page
 
 
-def _client(page):
-    return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=page.app()), base_url="http://127.0.0.1"
-    )
+def _client(page, base_url="http://127.0.0.1"):
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=page.app()), base_url=base_url)
 
 
 def _base(page):
@@ -153,7 +151,7 @@ async def test_post_without_origin_is_allowed(tmp_path):
 async def test_post_with_our_origin_is_allowed_only_once_port_is_known(tmp_path):
     _save(tmp_path)
     page = _make(tmp_path)
-    async with _client(page) as c:
+    async with _client(page, "http://127.0.0.1:5555") as c:
         # No port bound yet: any Origin header is foreign (fail closed).
         r = await c.post(_base(page) + "/sign-out", headers={"Origin": "http://127.0.0.1:5555"})
         assert r.status_code == 403
@@ -162,6 +160,52 @@ async def test_post_with_our_origin_is_allowed_only_once_port_is_known(tmp_path)
         assert r.status_code == 403
         r = await c.post(_base(page) + "/sign-out", headers={"Origin": "http://127.0.0.1:5555"})
         assert r.status_code == 200
+
+
+async def test_our_host_is_served_once_port_is_known(tmp_path):
+    page = _make(tmp_path)
+    page.port = 5555
+    async with _client(page, "http://127.0.0.1:5555") as c:
+        assert (await c.get(_base(page))).status_code == 200
+        assert (await c.get(_base(page) + "/state")).status_code == 200
+
+
+async def test_localhost_get_redirects_to_127_0_0_1(tmp_path):
+    page = _make(tmp_path)
+    page.port = 5555
+    async with _client(page, "http://localhost:5555") as c:
+        r = await c.get(_base(page) + "/state?x=1")
+        assert r.status_code == 307
+        assert r.headers["location"] == f"http://127.0.0.1:5555{_base(page)}/state?x=1"
+        r = await c.get(_base(page))
+        assert r.status_code == 307
+        assert r.headers["location"] == f"http://127.0.0.1:5555{_base(page)}"
+
+
+async def test_localhost_post_does_nothing(tmp_path):
+    _save(tmp_path)
+    page = _make(tmp_path)
+    page.port = 5555
+    async with _client(page, "http://localhost:5555") as c:
+        r = await c.post(_base(page) + "/sign-out")
+    assert r.status_code == 404
+    assert FileSessionStore(tmp_path).load("u", "canvas") is not None
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    ["http://evil.example:5555", "http://127.0.0.1:5556", "http://localhost:5556",
+     "http://127.0.0.1", "http://attacker.localhost:5555"],
+)
+async def test_foreign_host_is_404_dns_rebinding(tmp_path, base_url):
+    _save(tmp_path)
+    page = _make(tmp_path)
+    page.port = 5555
+    async with _client(page, base_url) as c:
+        assert (await c.get(_base(page))).status_code == 404
+        assert (await c.get(_base(page) + "/state")).status_code == 404
+        assert (await c.post(_base(page) + "/sign-out")).status_code == 404
+    assert FileSessionStore(tmp_path).load("u", "canvas") is not None
 
 
 async def test_sign_in_runs_and_state_becomes_ok(tmp_path):
@@ -429,7 +473,7 @@ async def test_open_reopens_after_a_sign_in_finished(tmp_path):
     page = _make(tmp_path, clock=clock)
     try:
         await page.open(force=False)
-        async with _client(page) as c:
+        async with _client(page, f"http://127.0.0.1:{page.port}") as c:
             await c.post(_base(page) + "/sign-in")
             await page.sign_in_task
         clock.t = 5

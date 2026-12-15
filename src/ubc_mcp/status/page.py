@@ -7,8 +7,12 @@ random port, started the first time a tool asks for the URL and kept until
 the process ends. Every path lives under /status/<token>; anything else is
 404. Action endpoints are POSTs that also need an Origin header that is
 absent or equal to our own origin, so another site in the browser can't
-press the buttons. Before a port is bound (tests drive app() directly
-through ASGI) there is no "our origin", so any Origin header is refused.
+press the buttons. Once a port is bound, the Host header must also be
+127.0.0.1:<port>: a page opened as localhost:<port> is redirected there (its
+POSTs would fail the Origin check), and any other Host is 404, which stops a
+DNS-rebinding site from talking to us under its own name. Before a port is
+bound (tests drive app() directly through ASGI) there is no "our origin", so
+the Host isn't checked and any Origin header is refused.
 
 The sign-in window only ever opens because the user clicked the button.
 Nothing here logs, and no response carries a password, cookie value or
@@ -29,7 +33,7 @@ from pathlib import Path
 import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from ..auth.errors import ServiceUnreachable, SignInInProgress, UbcAuthError
@@ -181,6 +185,15 @@ class StatusPage:
         )
 
     def _check(self, request: Request, *, action: bool = False) -> Response | None:
+        if self.port is not None:
+            host = request.headers.get("host", "").lower()
+            if host == f"localhost:{self.port}" and not action:
+                target = f"http://127.0.0.1:{self.port}{request.url.path}"
+                if request.url.query:
+                    target += "?" + request.url.query
+                return RedirectResponse(target, status_code=307, headers=_HEADERS)
+            if host != f"127.0.0.1:{self.port}":
+                return _not_found()  # DNS rebinding: someone else's name for us
         if not secrets.compare_digest(
             request.path_params["token"].encode(), self.token.encode()
         ):
