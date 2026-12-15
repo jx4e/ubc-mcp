@@ -109,6 +109,37 @@ async def test_logout_forget_device_removes_device_record(tmp_path):
     assert "Duo will ask next time" in out
 
 
+async def test_logout_forget_device_refuses_while_signing_in_elsewhere(tmp_path):
+    import os
+
+    save_device(tmp_path, Device(datetime.now(UTC) + timedelta(days=5)))
+    (tmp_path / "browser-profile").mkdir()
+    (tmp_path / "sign-in.lock").write_text(str(os.getppid()))  # a live other process
+    sessions = FileSessionStore(tmp_path)
+    sessions.save(_session())
+    out = await logout(None, True, user_id="jake", sessions=sessions, root=tmp_path)
+    assert out == "A sign-in is in progress. Finish or close it, then try again."
+    assert (tmp_path / "browser-profile").exists()
+    assert load_device(tmp_path).duo_trust_expires_at is not None
+    assert sessions.load("jake", "canvas") is not None
+
+
+async def test_logout_forget_device_refuses_while_page_is_signing_in(tmp_path, monkeypatch):
+    class BusyPage:
+        def sign_in_busy(self):
+            return True
+
+        async def url(self):  # must not be needed: no server just to check
+            raise AssertionError("started the status page")
+
+    monkeypatch.setattr("ubc_mcp.server._page", BusyPage())
+    (tmp_path / "browser-profile").mkdir()
+    out = await logout(None, True, user_id="jake", sessions=FileSessionStore(tmp_path),
+                       root=tmp_path)
+    assert out == "A sign-in is in progress. Finish or close it, then try again."
+    assert (tmp_path / "browser-profile").exists()
+
+
 async def test_logout_without_forget_device_keeps_it(tmp_path):
     save_device(tmp_path, Device(datetime.now(UTC) + timedelta(days=5)))
     await logout("canvas", False, user_id="jake", sessions=FileSessionStore(tmp_path), root=tmp_path)

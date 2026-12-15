@@ -12,7 +12,7 @@ from mcp.server.mcpserver import MCPServer
 
 from .auth.errors import SessionExpired, SignInRequired, UbcAuthError
 from .auth.flow import probe_session
-from .auth.manual import PlaywrightWindow, forget_device as forget_device_record
+from .auth.manual import PlaywrightWindow, SignInLock, forget_device as forget_device_record
 from .auth.stores import FileSessionStore, SessionStore, default_root, remove_legacy_credentials
 from .auth.targets import TARGETS, get_target
 from .canvas import tools as canvas_tools
@@ -63,6 +63,7 @@ SIGN_IN_NEVER = (
     "You're not signed in to UBC yet. I've opened your UBC status page \u2014 "
     "click Sign in with CWL, then ask me again. If it didn't open: {url}"
 )
+SIGN_IN_BUSY = "A sign-in is in progress. Finish or close it, then try again."
 STATUS_OPENED = (
     "I've opened your UBC status page \u2014 click Sign in with CWL, then ask "
     "me again. If it didn't open: {url}"
@@ -132,6 +133,15 @@ async def auth_status(
     return summary_text(status)
 
 
+def _sign_in_busy(root: Path) -> bool:
+    """Same guard as the page's Forget button. Only a page that already
+    exists can be running a sign-in in this process, so none is created (and
+    no server started) just to ask."""
+    if _page is not None and _page.sign_in_busy():
+        return True
+    return SignInLock(Path(root) / "sign-in.lock").held_elsewhere()
+
+
 async def logout(
     service: str | None = None,
     forget_device: bool = False,
@@ -141,12 +151,16 @@ async def logout(
 ) -> str:
     sessions = sessions or _default_sessions()
     user_id = user_id or current_user_id()
+    root = root or default_root()
+    if forget_device and _sign_in_busy(root):
+        # Deleting the profile under an open sign-in window would break it.
+        return SIGN_IN_BUSY
     names = [service] if service else [*sorted(TARGETS), PIAZZA]
     for name in names:
         sessions.delete(user_id, name)
     message = f"Signed out of {', '.join(names)}."
     if forget_device:
-        forget_device_record(root or default_root())
+        forget_device_record(root)
         message += " This device is forgotten; Duo will ask next time."
     return message
 

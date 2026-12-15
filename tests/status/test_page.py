@@ -313,6 +313,22 @@ async def test_missing_browser_shows_its_own_message(tmp_path):
     assert s["sign_in"] == {"state": "error", "message": message}
 
 
+async def test_sign_in_busy_without_starting_the_server(tmp_path):
+    window = FakeWindow()
+    window.gate = asyncio.Event()
+    page = _make(tmp_path, window=window)
+    assert page.sign_in_busy() is False
+    async with _client(page) as c:
+        await c.post(_base(page) + "/sign-in")
+        assert page.sign_in_busy() is True
+        window.gate.set()
+        await page.sign_in_task
+    assert page.sign_in_busy() is False
+    (tmp_path / "sign-in.lock").write_text(str(os.getppid()))
+    assert page.sign_in_busy() is True
+    assert page.port is None and page._server is None
+
+
 async def test_sign_out_keeps_device_record(tmp_path):
     _save(tmp_path)
     _save(tmp_path, "piazza")

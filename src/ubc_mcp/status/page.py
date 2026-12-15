@@ -261,6 +261,11 @@ class StatusPage:
     def _running(self) -> bool:
         return self.sign_in_task is not None and not self.sign_in_task.done()
 
+    def sign_in_busy(self) -> bool:
+        """A sign-in is running here or in another process. Cheap: never
+        starts the server."""
+        return self._running() or self._lock.held_elsewhere()
+
     async def _post_sign_in(self, request: Request) -> Response:
         if (bad := self._check(request, action=True)) is not None:
             return bad
@@ -310,7 +315,7 @@ class StatusPage:
     async def _post_forget(self, request: Request) -> Response:
         if (bad := self._check(request, action=True)) is not None:
             return bad
-        if self._running() or self._lock.held_elsewhere():
+        if self.sign_in_busy():
             return _json(
                 {"error": "in_progress",
                  "message": "Finish or close the sign-in window first."},
