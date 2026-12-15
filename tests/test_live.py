@@ -4,7 +4,8 @@
 
 The `-s` is not optional: pytest swallows the "sign-in window is opening"
 notice without it. A browser window opens; sign in there by hand and approve
-the Duo prompt. Never runs in CI.
+the Duo prompt, ticking "remember this device" (the test checks for Duo's
+device-trust cookie). Never runs in CI.
 """
 
 import os
@@ -29,8 +30,15 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.mark.live
 async def test_real_manual_sign_in(tmp_path):
+    """Sign in by hand in the window. On the Duo prompt, tick "remember this
+    device" (or "Yes, this is my device") before approving: the last assertion
+    checks Duo's device-trust cookie, which Duo only sets when you do."""
     store = FileSessionStore(tmp_path)
-    print("A sign-in window is opening — sign in there.", file=sys.stderr, flush=True)
+    print(
+        "A sign-in window is opening — sign in there. On the Duo prompt, tick "
+        "\"remember this device\" before approving, or this test fails.",
+        file=sys.stderr, flush=True,
+    )
     session = await sign_in(
         "livetest", CANVAS,
         sessions=store,
