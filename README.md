@@ -166,8 +166,9 @@ directory.
 4. The window closes by itself and the page shows you are signed in.
 
 When your sign-in runs out, Claude tells you and opens the status page again;
-click **Sign in with CWL** once more. Duo remembers this device for a while,
-so most of the time that is quicker than the first sign-in.
+click **Sign in with CWL** once more. Expect to approve a Duo push each time:
+UBC's Duo does not currently offer to remember your device. If it ever does,
+the status page shows how many days it has left.
 
 ## Where your data lives
 
