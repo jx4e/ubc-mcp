@@ -18,6 +18,7 @@ import os
 import shutil
 import sys
 import tempfile
+import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -84,7 +85,7 @@ def _load(path: Path) -> dict | None:
         raise ValueError(str(e)) from e
     try:
         data = json.loads(text)
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         raise ValueError("invalid JSON") from e
     if not isinstance(data, dict):
         raise ValueError("top level is not an object")
@@ -132,7 +133,11 @@ def detect_installs(claude_json: Path, desktop_json: Path) -> Installs:
 
 def _repo_root() -> Path | None:
     for parent in Path(ubc_mcp.__file__).resolve().parents:
-        if (parent / "pyproject.toml").is_file():
+        try:
+            meta = tomllib.loads((parent / "pyproject.toml").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if meta.get("project", {}).get("name") == "ubc-mcp":
             return parent
     return None
 

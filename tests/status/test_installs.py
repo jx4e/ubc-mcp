@@ -1,5 +1,6 @@
 import json
 import os
+import types
 from pathlib import Path
 
 import pytest
@@ -117,3 +118,28 @@ def test_enable_user_scope_refuses_when_file_changed(tmp_path, monkeypatch):
         enable_user_scope(p, ENTRY)
     assert p.read_text() == '{"a": 1, "b": 2}' and before != p.read_bytes()
     assert not list(tmp_path.glob("*.tmp*"))
+
+
+def test_deeply_nested_json_means_unknown(tmp_path):
+    r = _detect(tmp_path, "[" * 100000, "[" * 100000)
+    assert r.desktop == "unknown" and r.code == "unknown"
+
+
+def test_enable_user_scope_preserves_mode(tmp_path):
+    p = tmp_path / ".claude.json"
+    _write(p, {"a": 1})
+    p.chmod(0o600)
+    enable_user_scope(p, ENTRY)
+    assert p.stat().st_mode & 0o777 == 0o600
+
+
+def test_repo_root_requires_ubc_mcp_pyproject(tmp_path, monkeypatch):
+    other = tmp_path / "other"
+    (other / "src" / "pkg").mkdir(parents=True)
+    (other / "pyproject.toml").write_text('[project]\nname = "someone-else"\n')
+    fake = types.SimpleNamespace(__file__=str(other / "src" / "pkg" / "__init__.py"))
+    monkeypatch.setattr(installs, "ubc_mcp", fake)
+    assert installs._repo_root() is None
+    assert this_server_entry()["args"] == ["-m", "ubc_mcp.server"]
+    (other / "pyproject.toml").write_text('[project]\nname = "ubc-mcp"\n')
+    assert installs._repo_root() == other.resolve()
