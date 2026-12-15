@@ -1,0 +1,15 @@
+{
+  "name": "ubc-mcp",
+  "description": "Unofficial MCP tools for UBC students. Not affiliated with or endorsed by the University of British Columbia.",
+  "owner": {
+    "name": "jx4e"
+  },
+  "plugins": [
+    {
+      "name": "ubc-mcp",
+      "source": "./",
+      "description": "Unofficial, read-only UBC tools: Canvas, Piazza and course-site deadlines.",
+      "category": "productivity"
+    }
+  ]
+}

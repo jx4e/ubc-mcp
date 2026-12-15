@@ -304,13 +304,45 @@ async def test_unexpected_error_shows_generic_message(tmp_path):
 async def test_missing_browser_shows_its_own_message(tmp_path):
     from ubc_mcp.auth.errors import BrowserMissing
 
-    message = "The sign-in browser isn't installed. Reinstall ubc-mcp, then try again."
+    message = "Couldn't get a browser to sign in with. Check your internet connection and try again, or install Google Chrome."
     page = _make(tmp_path, window=FakeWindow(raises=BrowserMissing(message)))
     async with _client(page) as c:
         await c.post(_base(page) + "/sign-in")
         await page.sign_in_task
         s = (await c.get(_base(page) + "/state")).json()
     assert s["sign_in"] == {"state": "error", "message": message}
+
+
+class DownloadingWindow(FakeWindow):
+    """Reports a first-time browser download, then waits on its gate."""
+
+    on_event = None
+
+    async def run(self, target, profile_dir, timeout):
+        self.on_event("downloading")
+        await self.gate.wait()
+        self.on_event("opened")
+        await self.opened_gate.wait()
+        return self.state
+
+
+async def test_browser_download_is_shown_while_it_runs(tmp_path):
+    from ubc_mcp.status.page import DOWNLOADING_MESSAGE, RUNNING_MESSAGE
+
+    window = DownloadingWindow()
+    window.gate, window.opened_gate = asyncio.Event(), asyncio.Event()
+    page = _make(tmp_path, window=window)
+    async with _client(page) as c:
+        await c.post(_base(page) + "/sign-in")
+        await asyncio.sleep(0)
+        s = (await c.get(_base(page) + "/state")).json()
+        assert s["sign_in"] == {"state": "downloading", "message": DOWNLOADING_MESSAGE}
+        window.gate.set()
+        await asyncio.sleep(0)
+        s = (await c.get(_base(page) + "/state")).json()
+        assert s["sign_in"] == {"state": "running", "message": RUNNING_MESSAGE}
+        window.opened_gate.set()
+        await page.sign_in_task
 
 
 async def test_sign_in_busy_without_starting_the_server(tmp_path):

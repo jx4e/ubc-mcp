@@ -15,11 +15,12 @@ import asyncio
 import json
 import os
 import shutil
+import sys
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Awaitable, Callable, Protocol
 
 from .errors import BrowserMissing, LoginCancelled, ServiceUnreachable, SignInInProgress
 from .flow import CHROMIUM_ARGS, probe_session
@@ -296,10 +297,29 @@ async def await_working_session(
         await asyncio.sleep(interval)
 
 
-BROWSER_NOT_INSTALLED ="The sign-in browser isn't installed. Reinstall ubc-mcp, then try again."
+BROWSER_NOT_INSTALLED = (
+    "Couldn't get a browser to sign in with. Check your internet connection "
+    "and try again, or install Google Chrome."
+)
 NO_DISPLAY = "Couldn't open a browser window on this computer."
 
 _NO_DISPLAY_MARKERS = ("xserver", "x server", "$display", "cannot open display")
+
+# Tried in order: Playwright's own Chromium (what install.sh downloads), then
+# the Chrome or Edge already on the computer. A Claude Code plugin install
+# never runs `playwright install`, so for most students it is the second;
+# with neither, the first sign-in downloads Playwright's Chromium.
+BROWSER_CHANNELS: tuple[str | None, ...] = (None, "chrome", "msedge")
+BROWSER_DOWNLOAD_TIMEOUT: float = 600.0
+
+
+def _not_installed(message: str) -> bool:
+    lowered = message.lower()
+    # Playwright's Chromium: "Executable doesn't exist at ...".
+    # A channel: "Chromium distribution 'chrome' is not found at ...".
+    return "executable doesn't exist" in lowered or (
+        "distribution" in lowered and "is not found" in lowered
+    )
 
 
 def launch_error(message: str) -> BrowserMissing | None:
@@ -307,16 +327,87 @@ def launch_error(message: str) -> BrowserMissing | None:
     None for anything we don't recognise (the caller re-raises it). The raw
     text is never shown: it carries local paths and terminal commands."""
     lowered = message.lower()
-    if "executable doesn't exist" in lowered:
+    if _not_installed(message):
         return BrowserMissing(BROWSER_NOT_INSTALLED)
     if any(marker in lowered for marker in _NO_DISPLAY_MARKERS):
         return BrowserMissing(NO_DISPLAY)
     return None
 
 
+async def install_chromium(timeout: float = BROWSER_DOWNLOAD_TIMEOUT) -> bool:
+    """Download Playwright's Chromium; True if it worked. Its output is
+    discarded: under MCP, stdout is the protocol channel."""
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "playwright", "install", "chromium",
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        return await asyncio.wait_for(proc.wait(), timeout) == 0
+    except (asyncio.TimeoutError, asyncio.CancelledError):
+        proc.kill()
+        await proc.wait()
+        raise
+
+
+async def launch_any_browser(
+    launch,
+    error_type: type[Exception],
+    *,
+    install: Callable[[], Awaitable[bool]] | None = None,
+    **kwargs,
+):
+    """Call `launch` once per BROWSER_CHANNELS entry until a browser starts;
+    if none is installed, `install` Playwright's Chromium and try it again.
+
+    Returns (context, channel) so a later relaunch uses the same browser.
+    Only "not installed" moves on to the next channel; any other failure is
+    mapped by launch_error or re-raised as is.
+    """
+
+    async def attempt(channel: str | None):
+        extra = {} if channel is None else {"channel": channel}
+        try:
+            return await launch(**kwargs, **extra)
+        except error_type as exc:
+            if _not_installed(str(exc)):
+                return exc
+            mapped = launch_error(str(exc))
+            if mapped is None:
+                raise
+            raise mapped from None
+
+    last: object = None
+    for channel in BROWSER_CHANNELS:
+        last = await attempt(channel)
+        if not isinstance(last, error_type):
+            return last, channel
+    if install is not None and await install():
+        last = await attempt(None)
+        if not isinstance(last, error_type):
+            return last, None
+    raise BrowserMissing(BROWSER_NOT_INSTALLED) from last
+
+
 class PlaywrightWindow:
     """Headed Chromium on a persistent profile. Code navigates once; after
-    that only the user acts."""
+    that only the user acts.
+
+    on_event, if set, hears "downloading" before a first-time browser
+    download and "opened" once the window is up, so the status page can say
+    why nothing has appeared yet.
+    """
+
+    on_event: Callable[[str], None] | None = None
+
+    def _event(self, name: str) -> None:
+        if self.on_event is not None:
+            self.on_event(name)
+
+    async def _download(self) -> bool:
+        self._event("downloading")
+        return await install_chromium()
 
     async def run(self, target: ServiceTarget, profile_dir: Path, timeout: float) -> dict:
         from playwright.async_api import Error as PlaywrightError
@@ -325,15 +416,17 @@ class PlaywrightWindow:
 
         deadline = time.monotonic() + timeout
         async with async_playwright() as p:
-            try:
-                context = await p.chromium.launch_persistent_context(
-                    str(profile_dir), headless=False, args=CHROMIUM_ARGS, viewport=None
-                )
-            except PlaywrightError as exc:
-                mapped = launch_error(str(exc))
-                if mapped is None:
-                    raise
-                raise mapped from None
+            context, channel = await launch_any_browser(
+                p.chromium.launch_persistent_context,
+                PlaywrightError,
+                install=self._download,
+                user_data_dir=str(profile_dir),
+                headless=False,
+                args=CHROMIUM_ARGS,
+                viewport=None,
+            )
+            self._event("opened")
+            same_browser = {} if channel is None else {"channel": channel}
             closed: asyncio.Future = asyncio.get_running_loop().create_future()
             try:
                 def on_close(*_args) -> None:
@@ -404,6 +497,7 @@ class PlaywrightWindow:
                                     headless=True,
                                     args=CHROMIUM_ARGS,
                                     timeout=10_000,
+                                    **same_browser,
                                 ),
                                 clear_ubc_cookies,
                             )

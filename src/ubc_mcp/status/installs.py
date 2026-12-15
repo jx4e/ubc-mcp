@@ -2,6 +2,9 @@
 
 Claude Code keeps MCP servers in ~/.claude.json, either at the top level
 (user scope, every project) or under projects[<folder>] (project scope).
+It can also come as a Claude Code plugin, which is available in every
+project like user scope but lives elsewhere: Claude Code lists enabled
+plugins in ~/.claude/settings.json as enabledPlugins["<plugin>@<marketplace>"].
 Claude Desktop has its own config with a top-level mcpServers. Detection is
 read-only and never raises: a file we can't read or understand reports
 "unknown" for that row instead of breaking the status page.
@@ -27,12 +30,13 @@ from typing import Literal
 import ubc_mcp
 
 BACKUP_NAME = ".claude.json.ubc-mcp.bak"
+PLUGIN_NAME = "ubc-mcp"
 
 
 @dataclass(frozen=True)
 class Installs:
     desktop: Literal["yes", "no", "unknown"]
-    code: Literal["user", "project", "no", "unknown"]
+    code: Literal["user", "plugin", "project", "no", "unknown"]
     code_projects: tuple[str, ...] = ()
 
 
@@ -126,8 +130,32 @@ def _detect_code(path: Path) -> tuple[Literal["user", "project", "no", "unknown"
     return "no", ()
 
 
+def claude_settings_path(claude_json: Path) -> Path:
+    """~/.claude/settings.json, beside ~/.claude.json."""
+    return claude_json.parent / ".claude" / "settings.json"
+
+
+def _plugin_enabled(settings: Path) -> bool:
+    """True if Claude Code has the ubc-mcp plugin enabled; never raises."""
+    try:
+        data = _load(settings)
+    except ValueError:
+        return False
+    plugins = (data or {}).get("enabledPlugins")
+    if not isinstance(plugins, dict):
+        return False
+    return any(
+        str(key).split("@", 1)[0] == PLUGIN_NAME and value is True
+        for key, value in plugins.items()
+    )
+
+
 def detect_installs(claude_json: Path, desktop_json: Path) -> Installs:
     code, projects = _detect_code(claude_json)
+    # A plugin covers every project, so it outranks project scope and an
+    # unreadable ~/.claude.json; a user-scope entry says the same thing.
+    if code != "user" and _plugin_enabled(claude_settings_path(claude_json)):
+        code = "plugin"
     return Installs(desktop=_detect_desktop(desktop_json), code=code, code_projects=projects)
 
 
