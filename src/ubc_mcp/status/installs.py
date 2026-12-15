@@ -179,7 +179,8 @@ def enable_user_scope(claude_json: Path, entry: dict) -> None:
     tmp = Path(tmp_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)  # Claude Code writes no trailing newline
+            # Claude Code writes no trailing newline, and keeps non-ASCII as is.
+            json.dump(data, f, indent=2, ensure_ascii=False)
         shutil.copymode(claude_json, tmp)
         _before_replace(claude_json, stat)
         os.replace(tmp, claude_json)

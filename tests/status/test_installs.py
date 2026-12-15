@@ -143,3 +143,14 @@ def test_repo_root_requires_ubc_mcp_pyproject(tmp_path, monkeypatch):
     assert this_server_entry()["args"] == ["-m", "ubc_mcp.server"]
     (other / "pyproject.toml").write_text('[project]\nname = "ubc-mcp"\n')
     assert installs._repo_root() == other.resolve()
+
+
+def test_enable_user_scope_keeps_non_ascii_as_utf8(tmp_path):
+    p = tmp_path / ".claude.json"
+    p.write_bytes(json.dumps({"projects": {"/Users/José/课程": {}}}, ensure_ascii=False).encode("utf-8"))
+    enable_user_scope(p, {**ENTRY, "env": {"NOTE": "café ☕"}})
+    raw = p.read_bytes()
+    assert "/Users/José/课程".encode("utf-8") in raw
+    assert "café ☕".encode("utf-8") in raw
+    assert b"\\u" not in raw
+    assert json.loads(raw.decode("utf-8"))["mcpServers"]["ubc"]["env"]["NOTE"] == "café ☕"
