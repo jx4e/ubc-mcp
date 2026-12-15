@@ -36,5 +36,5 @@ class SignInInProgress(UbcAuthError):
 
 
 class BrowserMissing(UbcAuthError):
-    """The sign-in browser can't be started: Chromium isn't installed, or
+    """The sign-in browser can't be started: no Chromium, Chrome or Edge is installed, or
     there is no display to open a window on."""

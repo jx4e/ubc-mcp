@@ -108,6 +108,8 @@ def summary_text(status: dict) -> str:
     code = installs["code"]
     if code == "user":
         code_line = "everywhere"
+    elif code == "plugin":
+        code_line = "everywhere (plugin)"
     elif code == "project":
         code_line = "only in " + ", ".join(installs["code_projects"])
     elif code == "no":
