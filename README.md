@@ -1,7 +1,28 @@
+<div align="center">
+
 # ubc-mcp
 
-Unofficial MCP servers for UBC services. Not affiliated with or endorsed by
-the University of British Columbia.
+**Your UBC life, inside Claude.** Canvas, Piazza, and course websites behind CWL single sign-on — exposed as MCP tools.
+
+![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
+![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-D97757)
+![Platform](https://img.shields.io/badge/platform-macOS-000000?logo=apple&logoColor=white)
+![Status](https://img.shields.io/badge/scope-read--only-success)
+
+<sub>Unofficial. Not affiliated with or endorsed by the University of British Columbia.</sub>
+
+</div>
+
+---
+
+## Contents
+
+- [What works today](#what-works-today) · [Canvas](#canvas) · [Course websites](#course-websites) · [Piazza](#piazza)
+- [Install](#install) · [Signing in](#signing-in)
+- [Where your data lives](#where-your-data-lives) · [Known limitations](#known-limitations)
+- [Development](#development) · [Scope](#scope)
+
+---
 
 ## What works today
 
@@ -31,9 +52,10 @@ record, not new authentication code.
 Every tool needs you to be signed in (see "Signing in" below), and takes `full=True` to
 return Canvas's untrimmed JSON instead of the summarised fields.
 
-**Grades are coursework only.** `ubc_canvas_grades` reports what an instructor
-has marked in Canvas so far. It is not your official standing — that lives in
-Workday — and it can omit entire assessments that have not been graded yet.
+> [!WARNING]
+> **Grades are coursework only.** `ubc_canvas_grades` reports what an instructor
+> has marked in Canvas so far. It is not your official standing — that lives in
+> Workday — and it can omit entire assessments that have not been graded yet.
 
 **Why there is no API token.** UBC has disabled self-service access tokens
 (`/profile/settings` shows "+ New Access Token" greyed out), so these tools use
@@ -66,6 +88,16 @@ Sites read today: CPSC 340, CPSC 424, STAT 302. Each has its own parser in
 (`tests/sites/fixtures/`). Three sites, three layouts, one output shape — so
 adding a course is one parser module and one registry entry.
 
+> [!IMPORTANT]
+> **Some course sites answer only from the UBC network.** CPSC 340 and CPSC 424
+> live on `www.students.cs.ubc.ca`, which is reachable only from on campus or
+> over UBC's VPN. Off campus the fetch fails and the course lands under
+> `unavailable` — which is *not* the same as "nothing due". Connect to the VPN
+> first. UBC documents [OpenConnect](https://it.ubc.ca/services/email-voice-internet/myvpn/myvpn-setup-gnulinux),
+> a lightweight open-source CLI client (`brew install openconnect`, then
+> `sudo openconnect myvpn.ubc.ca`), or you can use the official Cisco Secure
+> Client. STAT 302's site is public and needs no VPN.
+
 **Site rows give a date, not a time, and cannot know whether you submitted.**
 `ubc_whats_due` marks each row with its `source` and returns an `unavailable`
 list naming any site it could not read. Check that list before concluding a
@@ -95,10 +127,11 @@ Piazza class you belong to, including ones not linked from Canvas, and lasts
 about two weeks, after which the next Piazza tool relaunches by itself. It
 needs at least one current Canvas course with a Piazza tab.
 
-**Reading a post marks it read.** `ubc_piazza_post` fetches the post the
-way Piazza's own page does, so Piazza records it as read. Nothing else is
-written: the client refuses every Piazza API method outside a fixed
-read-only list.
+> [!NOTE]
+> **Reading a post marks it read.** `ubc_piazza_post` fetches the post the
+> way Piazza's own page does, so Piazza records it as read. Nothing else is
+> written: the client refuses every Piazza API method outside a fixed
+> read-only list.
 
 **Shaped output leaves out names.** Posts can be anonymous to classmates, so
 trimmed results carry no author names or ids. `full=True` returns Piazza's
@@ -112,10 +145,11 @@ if it breaks.
 
 ## Known limitations
 
-**Local only, and it needs a display.** Signing in opens a real browser
-window on your computer, and the status page is served on `127.0.0.1`. It
-will not work on a remote machine, in a container or over SSH without a
-screen.
+> [!WARNING]
+> **Local only, and it needs a display.** Signing in opens a real browser
+> window on your computer, and the status page is served on `127.0.0.1`. It
+> will not work on a remote machine, in a container or over SSH without a
+> screen.
 
 **The sign-in is tied to UBC's current pages.** Canvas's entry, host and
 session-probe URLs (in `src/ubc_mcp/auth/targets.py`) were checked against a
@@ -253,11 +287,15 @@ The `-s` flag above is not optional: without it pytest captures the notice
 that a sign-in window is opening. A saved Canvas session is reused when it
 still works, so the window only opens when you need to sign in.
 
-Auth design: `docs/superpowers/specs/2026-08-31-cwl-auth-design.md`
-Canvas design: `docs/superpowers/specs/2026-09-09-canvas-module-design.md`
-Course sites design: `docs/superpowers/specs/2026-09-13-course-sites-design.md`
-Piazza design: `docs/superpowers/specs/2026-09-27-piazza-design.md`
-Discovery notes: `_dev/FINDINGS.md`
+**Design docs**
+
+| Topic | Path |
+|---|---|
+| Auth | `docs/superpowers/specs/2026-08-31-cwl-auth-design.md` |
+| Canvas | `docs/superpowers/specs/2026-09-09-canvas-module-design.md` |
+| Course sites | `docs/superpowers/specs/2026-09-13-course-sites-design.md` |
+| Piazza | `docs/superpowers/specs/2026-09-27-piazza-design.md` |
+| Discovery notes | `_dev/FINDINGS.md` |
 
 ## Scope
 
