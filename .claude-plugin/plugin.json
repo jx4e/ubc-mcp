@@ -1,6 +1,6 @@
 {
   "name": "ubc-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Unofficial, read-only UBC tools: Canvas courses, assignments, grades and announcements, Piazza, and course-site deadlines. Sign in with CWL from a local status page.",
   "author": {
     "name": "jx4e"
