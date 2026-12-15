@@ -222,7 +222,12 @@ async def sign_in(
                 "Signed in, but Canvas didn't accept the session. Try again."
             )
         sessions.save(session)
-        save_device(root, Device(session.duo_trust_expires_at()))
+        try:
+            save_device(root, Device(session.duo_trust_expires_at()))
+        except OSError:
+            # The session is saved and works; a missing device record only
+            # means the page can't say how long Duo remembers this device.
+            pass
         return session
     finally:
         lock.release()

@@ -313,3 +313,16 @@ async def test_clear_ubc_cookies_clears_found_and_known_domains_only():
     assert ".ubc.ca" in ctx.cleared
     assert {"canvas.ubc.ca", "authentication.ubc.ca", "ubc.ca"} <= set(ctx.cleared)
     assert not any("duosecurity" in d for d in ctx.cleared)
+
+
+async def test_device_record_failure_does_not_fail_a_saved_sign_in(tmp_path, monkeypatch):
+    store = FileSessionStore(tmp_path)
+
+    def broken(root, device):
+        raise OSError("disk full at /secret/path")
+
+    monkeypatch.setattr("ubc_mcp.auth.manual.save_device", broken)
+    s = await sign_in("jake", CANVAS, sessions=store, window=FakeWindow(state_with_duo(20)),
+                      root=tmp_path, probe=fake_probe(True))
+    assert store.load("jake", "canvas").created_at == s.created_at
+    assert not (tmp_path / "sign-in.lock").exists()
