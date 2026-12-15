@@ -140,7 +140,10 @@ def load_device(root: Path) -> Device:
     try:
         data = json.loads(_device_path(root).read_text())
         raw = data.get("duo_trust_expires_at")
-        return Device(datetime.fromisoformat(raw) if raw else None)
+        expires = datetime.fromisoformat(raw) if raw else None
+        if expires is not None and expires.tzinfo is None:
+            expires = expires.replace(tzinfo=UTC)  # hand-edited file: assume UTC
+        return Device(expires)
     except (OSError, ValueError, AttributeError, TypeError):
         return Device(None)
 

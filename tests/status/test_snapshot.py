@@ -149,3 +149,16 @@ def test_summary_text_other_states():
     assert "Claude Code: not installed" in text
     unk = {**status, "installs": {"desktop": "no", "code": "unknown", "code_projects": []}}
     assert "Claude Code: couldn't check" in summary_text(unk)
+
+
+async def test_naive_device_record_does_not_crash(tmp_path):
+    (tmp_path / "device.json").write_text('{"duo_trust_expires_at": "2026-12-20T00:00:00"}')
+    status = await _build(tmp_path, _probe(True))
+    assert status["duo"]["days_left"] == 9
+
+
+async def test_one_day_left_is_singular(tmp_path):
+    save_device(tmp_path, Device(NOW + timedelta(days=1, hours=1)))
+    status = await _build(tmp_path, _probe(True))
+    assert status["duo"]["days_left"] == 1
+    assert "Duo: remembers this device for 1 more day\n" in summary_text(status) + "\n"

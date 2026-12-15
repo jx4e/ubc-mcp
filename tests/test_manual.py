@@ -198,3 +198,9 @@ async def test_clear_after_close_clears_and_closes_the_cleaner():
 
     await clear_after_close(launch, clear)
     assert events == ["clear", "close"]
+
+
+@pytest.mark.parametrize("raw", ["2026-12-20T00:00:00", "2026-12-20"])
+def test_load_device_treats_naive_value_as_utc(tmp_path, raw):
+    (tmp_path / "device.json").write_text(f'{{"duo_trust_expires_at": "{raw}"}}')
+    assert load_device(tmp_path).duo_trust_expires_at == datetime(2026, 12, 20, tzinfo=UTC)
