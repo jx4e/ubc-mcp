@@ -4,9 +4,10 @@ approves Duo themselves. We only watch for the window to land on the service,
 then capture the resulting session.
 
 The window uses a persistent profile so Duo's "remember this device" cookie
-survives between sign-ins. Every ubc.ca cookie (Canvas, CWL and CWL's SSO
-cookie) is cleared from that profile at the start and end of every sign-in,
-so it only ever keeps Duo's cookies and never silently signs the user in. No password, cookie value or storage_state
+survives between sign-ins. Every sign-in-chain cookie (Canvas, CWL, CWL's
+SSO cookie, Instructure's login service) is cleared from that profile at the
+start and end of every sign-in, so it only ever keeps Duo's cookies and
+never silently signs the user in. No password, cookie value or storage_state
 may appear in any message or log here.
 """
 
@@ -29,11 +30,15 @@ from .targets import ServiceTarget, host_matches
 SIGN_IN_TIMEOUT: float = 600.0  # 10 minutes: enough for a slow Duo push
 
 # Every cookie on ubc.ca or a subdomain (Canvas, CWL, and any SSO cookie CWL
-# sets on .ubc.ca) is cleared around every sign-in. Duo's live on
+# sets on .ubc.ca) is cleared around every sign-in, and so is every cookie of
+# Instructure's login service: since late 2026 Canvas signs in through
+# <tenant>.login.instructure.com and sets cookies on sso.canvaslms.com, and
+# either could sign the user in silently next time. Duo's live on
 # duosecurity.com and are deliberately kept. Playwright's clear_cookies
 # matches a domain exactly, so the domains actually present are read from
 # the profile; the usual ones below are always cleared too.
 UBC_DOMAIN = "ubc.ca"
+SIGN_IN_COOKIE_DOMAINS = (UBC_DOMAIN, "instructure.com", "canvaslms.com")
 _KNOWN_DOMAINS = (
     "ubc.ca",
     ".ubc.ca",
@@ -45,18 +50,22 @@ _KNOWN_DOMAINS = (
 
 
 def ubc_cookie_domains(cookies) -> list[str]:
-    """The distinct cookie domains, as Playwright spells them, that are
-    ubc.ca or a subdomain of it. Never anything else."""
+    """The distinct cookie domains, as Playwright spells them, that belong to
+    the sign-in chain: ubc.ca, instructure.com or canvaslms.com, or a
+    subdomain of one. Never anything else (Duo's are kept)."""
     found: list[str] = []
     for cookie in cookies:
         domain = cookie.get("domain") or ""
-        if host_matches(domain.lstrip(".").lower(), UBC_DOMAIN) and domain not in found:
+        host = domain.lstrip(".").lower()
+        if domain not in found and any(
+            host_matches(host, family) for family in SIGN_IN_COOKIE_DOMAINS
+        ):
             found.append(domain)
     return found
 
 
 async def clear_ubc_cookies(context) -> None:
-    """Clear every ubc.ca-family cookie from a browser context, keeping Duo's."""
+    """Clear every sign-in-chain cookie from a browser context, keeping Duo's."""
     domains = list(_KNOWN_DOMAINS)
     for domain in ubc_cookie_domains(await context.cookies()):
         if domain not in domains:
@@ -251,7 +260,43 @@ async def clear_after_close(launch, clear) -> None:
                 pass
 
 
-BROWSER_NOT_INSTALLED = "The sign-in browser isn't installed. Reinstall ubc-mcp, then try again."
+SESSION_POLL_INTERVAL = 1.0
+
+
+async def await_working_session(
+    capture,
+    probe,
+    target: ServiceTarget,
+    *,
+    closed: asyncio.Future,
+    deadline: float,
+    interval: float = SESSION_POLL_INTERVAL,
+) -> dict:
+    """Return the window's storage_state once it holds a session the service
+    accepts.
+
+    Reaching a Canvas URL is not proof of sign-in: Canvas's login chain passes
+    through canvas.ubc.ca/login/saml and back out to Instructure's login
+    service before the session works, and a state captured mid-chain 401s.
+    So poll: capture, probe, and keep waiting (the user may still be on the
+    way) until the probe passes, the window closes, or the deadline passes.
+    """
+    while True:
+        if closed.done():
+            raise LoginCancelled("Sign-in cancelled.")
+        if time.monotonic() > deadline:
+            raise LoginCancelled("Sign-in timed out after 10 minutes.")
+        state = await capture()
+        session = Session(
+            user_id="", service=target.name, storage_state=state,
+            created_at=datetime.now(UTC),
+        )
+        if await probe(session, target):
+            return state
+        await asyncio.sleep(interval)
+
+
+BROWSER_NOT_INSTALLED ="The sign-in browser isn't installed. Reinstall ubc-mcp, then try again."
 NO_DISPLAY = "Couldn't open a browser window on this computer."
 
 _NO_DISPLAY_MARKERS = ("xserver", "x server", "$display", "cannot open display")
@@ -278,6 +323,7 @@ class PlaywrightWindow:
         from playwright.async_api import TimeoutError as PlaywrightTimeout
         from playwright.async_api import async_playwright
 
+        deadline = time.monotonic() + timeout
         async with async_playwright() as p:
             try:
                 context = await p.chromium.launch_persistent_context(
@@ -331,7 +377,15 @@ class PlaywrightWindow:
                         waiter.cancel()
                         await asyncio.gather(waiter, return_exceptions=True)
 
-                return await context.storage_state()
+                # The URL alone fires mid-chain (see await_working_session).
+                try:
+                    return await await_working_session(
+                        context.storage_state, probe_session, target,
+                        closed=closed, deadline=deadline,
+                    )
+                except PlaywrightError:
+                    # storage_state on a context the user just closed.
+                    raise LoginCancelled("Sign-in cancelled.") from None
             finally:
                 # Runs on success, cancel and timeout alike, so no ubc.ca
                 # cookie ever stays in the profile.

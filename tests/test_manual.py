@@ -2,6 +2,7 @@ import asyncio
 import os
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -326,3 +327,78 @@ async def test_device_record_failure_does_not_fail_a_saved_sign_in(tmp_path, mon
                       root=tmp_path, probe=fake_probe(True))
     assert store.load("jake", "canvas").created_at == s.created_at
     assert not (tmp_path / "sign-in.lock").exists()
+
+
+async def test_await_working_session_keeps_waiting_until_the_probe_passes():
+    """Canvas's login chain now passes through canvas.ubc.ca/login/saml and
+    *.login.instructure.com before the session works, so landing on a Canvas
+    URL is not enough: the captured session must actually probe OK."""
+    from ubc_mcp.auth.manual import await_working_session
+
+    results = iter([False, False, True])
+    captured = []
+
+    async def capture():
+        captured.append(len(captured))
+        return {"cookies": [], "origins": [], "n": len(captured)}
+
+    async def probe(session, target):
+        return next(results)
+
+    closed = asyncio.get_running_loop().create_future()
+    state = await await_working_session(
+        capture, probe, CANVAS, closed=closed, deadline=time.monotonic() + 5, interval=0
+    )
+    assert state["n"] == 3
+    assert len(captured) == 3
+
+
+async def test_await_working_session_cancels_when_the_window_closes():
+    from ubc_mcp.auth.manual import await_working_session
+
+    async def capture():
+        return {"cookies": [], "origins": []}
+
+    async def probe(session, target):
+        return False
+
+    closed = asyncio.get_running_loop().create_future()
+    closed.set_result(None)
+    with pytest.raises(LoginCancelled):
+        await await_working_session(
+            capture, probe, CANVAS, closed=closed, deadline=time.monotonic() + 5, interval=0
+        )
+
+
+async def test_await_working_session_times_out():
+    from ubc_mcp.auth.manual import await_working_session
+
+    async def capture():
+        return {"cookies": [], "origins": []}
+
+    async def probe(session, target):
+        return False
+
+    closed = asyncio.get_running_loop().create_future()
+    with pytest.raises(LoginCancelled, match="timed out"):
+        await await_working_session(
+            capture, probe, CANVAS, closed=closed, deadline=time.monotonic() - 1, interval=0
+        )
+
+
+def test_cleared_domains_include_instructure_login_cookies():
+    """Canvas now signs in through *.login.instructure.com and sets cookies on
+    sso.canvaslms.com; left in the profile they could sign the user in
+    silently on the next 'Sign in'."""
+    from ubc_mcp.auth.manual import ubc_cookie_domains
+
+    cookies = [
+        {"name": "a", "domain": "7999a62a.yul.login.instructure.com"},
+        {"name": "b", "domain": ".instructure.com"},
+        {"name": "c", "domain": "sso.canvaslms.com"},
+        {"name": "d", "domain": "api-x.duosecurity.com"},
+        {"name": "e", "domain": "instructure.com.evil.example"},
+    ]
+    assert set(ubc_cookie_domains(cookies)) == {
+        "7999a62a.yul.login.instructure.com", ".instructure.com", "sso.canvaslms.com",
+    }
