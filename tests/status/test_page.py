@@ -526,3 +526,104 @@ async def test_served_page_is_reachable_and_other_paths_404(tmp_path):
             assert r.status_code == 200
     finally:
         await page.aclose()
+
+
+async def test_concurrent_unforced_opens_open_the_browser_once(tmp_path):
+    import threading
+
+    release = threading.Event()
+    opened = []
+
+    def slow_open(url):
+        opened.append(url)
+        release.wait(5)
+        return True
+
+    page = _make(tmp_path)
+    page._open_browser = slow_open
+    try:
+        await page.url()
+        first = asyncio.create_task(page.open(force=False))
+        await asyncio.sleep(0.05)  # first is now inside the browser-open thread
+        await page.open(force=False)
+        release.set()
+        await first
+        assert len(opened) == 1
+    finally:
+        release.set()
+        await page.aclose()
+
+
+async def test_failed_browser_open_does_not_count_as_opened(tmp_path):
+    clock = Clock()
+    page = _make(tmp_path, clock=clock)
+    results = [False, True]
+    calls = []
+
+    def flaky(url):
+        calls.append(url)
+        return results.pop(0)
+
+    page._open_browser = flaky
+    try:
+        await page.open(force=False)
+        clock.t = 1
+        await page.open(force=False)  # the first never opened: try again
+        assert len(calls) == 2
+        clock.t = 2
+        await page.open(force=False)  # this one counted: throttled now
+        assert len(calls) == 2
+    finally:
+        await page.aclose()
+
+
+async def test_failed_browser_open_keeps_finished_since_open(tmp_path):
+    clock = Clock()
+    page = _make(tmp_path, clock=clock)
+    try:
+        await page.open(force=False)
+        page._finished_since_open = True
+        page._open_browser = lambda url: False
+        clock.t = 1
+        await page.open(force=False)
+        assert page._finished_since_open is True
+        assert page._last_open == 0.0
+    finally:
+        await page.aclose()
+
+
+class _ExitingServer:
+    """Stands in for uvicorn.Server failing to bind: uvicorn calls
+    sys.exit(1) inside serve()."""
+
+    def __init__(self, config):
+        self.config, self.started, self.should_exit = config, False, False
+
+    async def serve(self):
+        raise SystemExit(1)
+
+
+class _ReturningServer(_ExitingServer):
+    async def serve(self):
+        return None  # gave up without ever starting
+
+
+@pytest.mark.parametrize("fake", [_ExitingServer, _ReturningServer])
+async def test_server_startup_failure_is_a_message_and_can_retry(tmp_path, monkeypatch, fake):
+    import uvicorn
+
+    from ubc_mcp.auth.errors import UbcAuthError
+
+    page = _make(tmp_path)
+    real = uvicorn.Server
+    monkeypatch.setattr(uvicorn, "Server", fake)
+    with pytest.raises(UbcAuthError) as info:
+        await asyncio.wait_for(page.url(), timeout=5)
+    assert str(info.value) == "Couldn't start the UBC status page."
+    assert page._server is None and page._serve_task is None and page.port is None
+    monkeypatch.setattr(uvicorn, "Server", real)
+    try:
+        url = await page.url()
+        assert url.startswith("http://127.0.0.1:")
+    finally:
+        await page.aclose()

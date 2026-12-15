@@ -54,6 +54,7 @@ GENERIC_ERROR = "Something went wrong signing in. Try again."
 SCOPE_DONE = "Done. Restart Claude Code to use it in every project."
 SCOPE_CHANGED = "Claude Code's settings changed while saving. Try again."
 SCOPE_FAILED = "Couldn't update Claude Code's settings."
+START_FAILED = "Couldn't start the UBC status page."
 
 _HEADERS = {
     "Cache-Control": "no-store",
@@ -129,18 +130,45 @@ class StatusPage:
     async def url(self) -> str:
         async with self._starting:
             if self._server is None:
-                config = uvicorn.Config(
-                    self.app(), host="127.0.0.1", port=0,
-                    log_level="critical", access_log=False,
-                )
-                self._server = uvicorn.Server(config)
-                self._serve_task = asyncio.create_task(self._server.serve())
-                while not self._server.started:
-                    if self._serve_task.done():
-                        self._serve_task.result()  # surface the startup error
-                    await asyncio.sleep(0.01)
-                self.port = self._server.servers[0].sockets[0].getsockname()[1]
+                await self._start()
         return f"http://127.0.0.1:{self.port}{self._base}"
+
+    @staticmethod
+    async def _serve(server: uvicorn.Server) -> BaseException | None:
+        """uvicorn calls sys.exit(1) inside serve() when it can't bind, and a
+        SystemExit escaping a task would take the whole event loop down with
+        it. Hand any failure back as a value instead."""
+        try:
+            await server.serve()
+        except asyncio.CancelledError:
+            raise
+        except BaseException as exc:  # noqa: BLE001 - includes SystemExit
+            return exc
+        return None
+
+    async def _start(self) -> None:
+        config = uvicorn.Config(
+            self.app(), host="127.0.0.1", port=0,
+            log_level="critical", access_log=False,
+        )
+        server = uvicorn.Server(config)
+        task = asyncio.create_task(self._serve(server))
+        self._server, self._serve_task = server, task
+        try:
+            while not server.started:
+                if task.done():  # failed, or returned without ever starting
+                    raise UbcAuthError(START_FAILED)
+                await asyncio.sleep(0.01)
+            self.port = server.servers[0].sockets[0].getsockname()[1]
+        except BaseException:
+            # Leave nothing half-started, so the next call tries again.
+            server.should_exit = True
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            self._server = self._serve_task = None
+            self.port = None
+            raise
 
     async def open(self, *, force: bool) -> str:
         url = await self.url()
@@ -151,9 +179,20 @@ class StatusPage:
             or now - self._last_open >= REOPEN_AFTER
             or self._finished_since_open
         )
-        if due and await asyncio.to_thread(self._open_browser, url):
-            self._last_open = now
-            self._finished_since_open = False
+        if due:
+            # Claim the open before awaiting the browser, so a concurrent
+            # unforced open sees it and doesn't open a second tab.
+            previous = (self._last_open, self._finished_since_open)
+            self._last_open, self._finished_since_open = now, False
+            opened = False
+            try:
+                opened = await asyncio.to_thread(self._open_browser, url)
+            finally:
+                if not opened:
+                    # Only a successful open counts. Keep a finish that
+                    # landed while we were waiting.
+                    self._last_open = previous[0]
+                    self._finished_since_open = previous[1] or self._finished_since_open
         return url
 
     async def aclose(self) -> None:
