@@ -1,4 +1,7 @@
+import asyncio
 import os
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -87,7 +90,9 @@ def test_lock_held_by_a_live_other_pid_raises(tmp_path):
 
 
 def test_lock_from_a_dead_pid_is_stale_and_taken(tmp_path):
-    (tmp_path / "sign-in.lock").write_text("999999")
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    (tmp_path / "sign-in.lock").write_text(str(dead.pid))
     lock = SignInLock(tmp_path / "sign-in.lock")
     assert not lock.held_elsewhere()
     lock.acquire()
@@ -113,3 +118,50 @@ def test_device_survives_without_a_session_and_forget_device_removes_it(tmp_path
 def test_load_device_tolerates_a_corrupt_file(tmp_path):
     (tmp_path / "device.json").write_text("{nope")
     assert load_device(tmp_path).duo_trust_expires_at is None
+
+
+def test_fresh_empty_lock_file_counts_as_held(tmp_path):
+    (tmp_path / "sign-in.lock").write_text("")
+    with pytest.raises(SignInInProgress):
+        SignInLock(tmp_path / "sign-in.lock").acquire()
+
+
+def test_old_empty_lock_file_is_stale(tmp_path):
+    path = tmp_path / "sign-in.lock"
+    path.write_text("")
+    old = path.stat().st_mtime - 60
+    os.utime(path, (old, old))
+    SignInLock(path).acquire()
+    assert path.read_text() == str(os.getpid())
+
+
+def test_second_acquire_in_the_same_process_raises(tmp_path):
+    first = SignInLock(tmp_path / "sign-in.lock")
+    first.acquire()
+    with pytest.raises(SignInInProgress):
+        SignInLock(tmp_path / "sign-in.lock").acquire()
+    first.release()
+    SignInLock(tmp_path / "sign-in.lock").acquire()
+
+
+async def test_overlapping_sign_ins_in_one_process_are_refused(tmp_path):
+    gate = asyncio.Event()
+
+    class SlowWindow(FakeWindow):
+        async def run(self, target, profile_dir, timeout):
+            await gate.wait()
+            return self.state
+
+    store = FileSessionStore(tmp_path)
+    first = asyncio.create_task(
+        sign_in("jake", CANVAS, sessions=store, window=SlowWindow(state_with_duo(20)),
+                root=tmp_path, probe=fake_probe(True))
+    )
+    await asyncio.sleep(0)
+    with pytest.raises(SignInInProgress):
+        await sign_in("jake", CANVAS, sessions=store, window=FakeWindow(state_with_duo(20)),
+                      root=tmp_path, probe=fake_probe(True))
+    assert (tmp_path / "sign-in.lock").exists()
+    gate.set()
+    await first
+    assert not (tmp_path / "sign-in.lock").exists()

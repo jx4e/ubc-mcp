@@ -14,6 +14,7 @@ import asyncio
 import json
 import os
 import shutil
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,7 +23,7 @@ from typing import Protocol
 from .errors import LoginCancelled, ServiceUnreachable, SignInInProgress
 from .flow import CHROMIUM_ARGS, probe_session
 from .session import Session
-from .stores import SessionStore, _mkdir_private, _write_private
+from .stores import FILE_MODE, SessionStore, _mkdir_private, _write_private
 from .targets import ServiceTarget
 
 SIGN_IN_TIMEOUT: float = 600.0  # 10 minutes: enough for a slow Duo push
@@ -43,12 +44,23 @@ class SignInWindow(Protocol):
         ...
 
 
+# Lock paths held by this process. The pid in the file cannot tell two
+# overlapping sign-ins in one process apart, so ownership is tracked here too.
+_HELD_HERE: set[str] = set()
+
+# An empty lock file is a writer caught between create and write; it only
+# counts as stale once it has been empty this long.
+_EMPTY_GRACE = 5.0
+
+
 class SignInLock:
-    """Cross-process lock: a file holding the owner's pid. A lock whose pid is
-    no longer alive is stale and is taken over."""
+    """Cross-process lock: a file holding the owner's pid, created with
+    O_EXCL so two processes can never both win. A lock whose pid is no longer
+    alive is stale and is taken over."""
 
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
+        self._key = str(self.path.absolute())
 
     def _owner(self) -> int | None:
         try:
@@ -66,20 +78,50 @@ class SignInLock:
             return True  # exists, owned by someone else
         return True
 
+    def _is_stale(self) -> bool:
+        pid = self._owner()
+        if pid is None:
+            # Empty or unreadable: held, unless it has sat that way a while.
+            try:
+                return time.time() - self.path.stat().st_mtime > _EMPTY_GRACE
+            except OSError:
+                return True  # vanished: free
+        if pid == os.getpid():
+            # Ours but not tracked in _HELD_HERE: left by an earlier crash.
+            return self._key not in _HELD_HERE
+        return not self._alive(pid)
+
     def held_elsewhere(self) -> bool:
         pid = self._owner()
         return pid is not None and pid != os.getpid() and self._alive(pid)
 
+    def _create(self) -> None:
+        fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, FILE_MODE)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(str(os.getpid()))
+
     def acquire(self) -> None:
-        if self.held_elsewhere():
-            raise SignInInProgress(
-                "A sign-in window is already open. Finish it or close it first."
-            )
+        busy = SignInInProgress(
+            "A sign-in window is already open. Finish it or close it first."
+        )
+        if self._key in _HELD_HERE:
+            raise busy
         _mkdir_private(self.path.parent, self.path.parent)
-        self.path.write_text(str(os.getpid()))
+        try:
+            self._create()
+        except FileExistsError:
+            if not self._is_stale():
+                raise busy from None
+            self.path.unlink(missing_ok=True)
+            try:
+                self._create()
+            except FileExistsError:
+                raise busy from None
+        _HELD_HERE.add(self._key)
 
     def release(self) -> None:
-        if self._owner() == os.getpid():
+        if self._key in _HELD_HERE:
+            _HELD_HERE.discard(self._key)
             self.path.unlink(missing_ok=True)
 
 
@@ -218,10 +260,25 @@ class PlaywrightWindow:
 
                 return await context.storage_state()
             finally:
-                # Also runs on cancel/timeout, so a half-finished sign-in
-                # never leaves Canvas or CWL cookies in the profile.
+                # Runs on success, cancel and timeout alike, so Canvas and CWL
+                # cookies never stay in the profile.
                 try:
-                    await clear(context)
-                    await context.close()
-                except PlaywrightError:
-                    pass
+                    try:
+                        await clear(context)
+                    except PlaywrightError:
+                        # The user closed the window, so the context is gone
+                        # and can't be touched. Chromium has already written
+                        # its cookies to the profile: reopen it headless, only
+                        # to clear them, and close it again.
+                        cleaner = await p.chromium.launch_persistent_context(
+                            str(profile_dir), headless=True, args=CHROMIUM_ARGS
+                        )
+                        try:
+                            await clear(cleaner)
+                        finally:
+                            await cleaner.close()
+                finally:
+                    try:
+                        await context.close()
+                    except PlaywrightError:
+                        pass
