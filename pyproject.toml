@@ -20,7 +20,6 @@ dev = [
 
 [project.scripts]
 ubc-mcp = "ubc_mcp.server:main"
-ubc-mcp-login = "ubc_mcp.setup_login:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -36,7 +36,7 @@ def env(monkeypatch, tmp_path):
     store = FileSessionStore(tmp_path)
     launches = []
 
-    async def fake_with_canvas(ctx, fn, user_id=None):
+    async def fake_with_canvas(fn, user_id=None):
         return await fn("canvas-client")
 
     async def fake_sign_in(canvas, user_id, **kw):
@@ -57,14 +57,14 @@ async def _ok(client):
 async def test_a_saved_piazza_session_is_used_without_launching(env):
     store, launches = env
     store.save(_session())
-    assert await with_piazza(None, _ok, user_id="jake") == "result"
+    assert await with_piazza(_ok, user_id="jake") == "result"
     assert launches == []
     assert FakePiazzaClient.instances[0].closed is True
 
 
 async def test_no_saved_session_launches_through_canvas_and_saves(env):
     store, launches = env
-    assert await with_piazza(None, _ok, user_id="jake") == "result"
+    assert await with_piazza(_ok, user_id="jake") == "result"
     assert launches == ["canvas-client"]
     assert store.load("jake", "piazza") is not None
 
@@ -80,7 +80,7 @@ async def test_an_expired_session_is_deleted_and_relaunched_once(env):
             raise SessionExpired("expired")
         return "second"
 
-    assert await with_piazza(None, fn, user_id="jake") == "second"
+    assert await with_piazza(fn, user_id="jake") == "second"
     assert len(launches) == 1
     assert all(c.closed for c in FakePiazzaClient.instances)
 
@@ -90,7 +90,7 @@ async def test_a_session_that_stays_expired_raises(env):
         raise SessionExpired("expired")
 
     with pytest.raises(SessionExpired):
-        await with_piazza(None, fn, user_id="jake")
+        await with_piazza(fn, user_id="jake")
 
 
 async def test_logout_all_services_removes_the_piazza_session(tmp_path):
@@ -128,7 +128,7 @@ async def test_piazza_tool_without_canvas_returns_sign_in_message(env, monkeypat
         async def open(self, *, force):
             return "http://127.0.0.1:9/status/t"
 
-    async def no_canvas(ctx, fn, user_id=None):
+    async def no_canvas(fn, user_id=None):
         raise SignInRequired("no canvas", never=True)
 
     monkeypatch.setattr("ubc_mcp.server._status_page", lambda: Page())

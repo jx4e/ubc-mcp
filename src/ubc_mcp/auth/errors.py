@@ -6,21 +6,12 @@ class UbcAuthError(Exception):
     """Base for every authentication failure in this package."""
 
 
-class CredentialsRejected(UbcAuthError):
-    """CWL refused the username/password."""
-
-
-class CredentialsUnavailable(UbcAuthError):
-    """A provider has no credentials to offer. Internal control flow: a
-    provider chain catches this and tries the next provider."""
-
-
 class DuoNotApproved(UbcAuthError):
     """The Duo push was ignored, denied, or timed out."""
 
 
 class LoginCancelled(UbcAuthError):
-    """The user declined the elicitation or closed the login page."""
+    """The user closed the sign-in window before finishing."""
 
 
 class SessionExpired(UbcAuthError):

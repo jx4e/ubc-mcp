@@ -8,7 +8,7 @@ import getpass
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver import MCPServer
 
 from .auth.errors import SessionExpired, SignInRequired, UbcAuthError
 from .auth.flow import probe_session
@@ -163,7 +163,7 @@ def _unknown_logout_service_message(service: str) -> str:
 
 
 @server.tool(name="ubc_login")
-async def ubc_login(service: str = "canvas", ctx: Context | None = None) -> str:
+async def ubc_login(service: str = "canvas") -> str:
     """Check the UBC sign-in; if it isn't working, open the status page so the user can sign in."""
     try:
         get_target(service)
@@ -203,7 +203,7 @@ async def ubc_logout(service: str | None = None, forget_device: bool = False) ->
     return await logout(service, forget_device)
 
 
-async def with_canvas(ctx: Context, fn, user_id: str | None = None):
+async def with_canvas(fn, user_id: str | None = None):
     """Run `fn(client)` against Canvas with the stored session.
 
     Never signs in: that is the user's click on the status page. With no
@@ -228,7 +228,7 @@ async def with_canvas(ctx: Context, fn, user_id: str | None = None):
         await client.aclose()
 
 
-async def with_piazza(ctx: Context, fn, user_id: str | None = None):
+async def with_piazza(fn, user_id: str | None = None):
     """Run `fn(client)` against Piazza, launching through Canvas if needed.
 
     There is no probe: Piazza reports an expired session in the body of the
@@ -243,7 +243,7 @@ async def with_piazza(ctx: Context, fn, user_id: str | None = None):
         session = sessions.load(user_id, PIAZZA)
         if session is None:
             session = await with_canvas(
-                ctx, lambda canvas: piazza_sign_in(canvas, user_id), user_id=user_id
+                lambda canvas: piazza_sign_in(canvas, user_id), user_id=user_id
             )
             sessions.save(session)
         client = PiazzaClient(session)
@@ -261,12 +261,12 @@ async def with_piazza(ctx: Context, fn, user_id: str | None = None):
 
 @server.tool(name="ubc_canvas_courses")
 async def ubc_canvas_courses(
-    active_only: bool = True, full: bool = False, ctx: Context | None = None
+    active_only: bool = True, full: bool = False
 ) -> list[dict] | str:
     """List the user's Canvas courses. Needs a UBC sign-in; if there isn't one, opens the status page."""
     try:
         return await with_canvas(
-            ctx, lambda c: canvas_tools.courses(c, active_only=active_only, full=full)
+            lambda c: canvas_tools.courses(c, active_only=active_only, full=full)
         )
     except SignInRequired as exc:
         return await sign_in_message(exc)
@@ -276,12 +276,12 @@ async def ubc_canvas_courses(
 
 @server.tool(name="ubc_canvas_assignments")
 async def ubc_canvas_assignments(
-    course_id: int, full: bool = False, ctx: Context | None = None
+    course_id: int, full: bool = False
 ) -> list[dict] | str:
     """List a course's assignments, with whether each has been submitted."""
     try:
         return await with_canvas(
-            ctx, lambda c: canvas_tools.assignments(c, course_id, full=full)
+            lambda c: canvas_tools.assignments(c, course_id, full=full)
         )
     except SignInRequired as exc:
         return await sign_in_message(exc)
@@ -291,7 +291,7 @@ async def ubc_canvas_assignments(
 
 @server.tool(name="ubc_canvas_grades")
 async def ubc_canvas_grades(
-    course_id: int | None = None, full: bool = False, ctx: Context | None = None
+    course_id: int | None = None, full: bool = False
 ) -> list[dict] | str:
     """Coursework scores from Canvas, for one course or all of them.
 
@@ -301,7 +301,7 @@ async def ubc_canvas_grades(
     """
     try:
         return await with_canvas(
-            ctx, lambda c: canvas_tools.grades(c, course_id, full=full)
+            lambda c: canvas_tools.grades(c, course_id, full=full)
         )
     except SignInRequired as exc:
         return await sign_in_message(exc)
@@ -312,12 +312,11 @@ async def ubc_canvas_grades(
 @server.tool(name="ubc_canvas_announcements")
 async def ubc_canvas_announcements(
     course_id: int | None = None, since_days: int = 14,
-    full: bool = False, ctx: Context | None = None,
+    full: bool = False
 ) -> list[dict] | str:
     """Recent Canvas announcements, for one course or all of them."""
     try:
         return await with_canvas(
-            ctx,
             lambda c: canvas_tools.announcements(
                 c, course_id, since_days=since_days, full=full
             ),
@@ -330,12 +329,12 @@ async def ubc_canvas_announcements(
 
 @server.tool(name="ubc_canvas_modules")
 async def ubc_canvas_modules(
-    course_id: int, full: bool = False, ctx: Context | None = None
+    course_id: int, full: bool = False
 ) -> list[dict] | str:
     """List a course's modules and the items inside them."""
     try:
         return await with_canvas(
-            ctx, lambda c: canvas_tools.modules(c, course_id, full=full)
+            lambda c: canvas_tools.modules(c, course_id, full=full)
         )
     except SignInRequired as exc:
         return await sign_in_message(exc)
@@ -345,7 +344,7 @@ async def ubc_canvas_modules(
 
 @server.tool(name="ubc_whats_due")
 async def ubc_whats_due(
-    days: int = 14, full: bool = False, ctx: Context | None = None
+    days: int = 14, full: bool = False
 ) -> dict | str:
     """Work due in the next `days` across every active course, from two
     sources: unsubmitted Canvas assignments, plus deadlines and exams read from
@@ -358,7 +357,7 @@ async def ubc_whats_due(
     fetcher = SiteFetcher()
     try:
         return await with_canvas(
-            ctx, lambda c: digest.whats_due(c, fetcher, days=days, full=full)
+            lambda c: digest.whats_due(c, fetcher, days=days, full=full)
         )
     except SignInRequired as exc:
         return await sign_in_message(exc)
@@ -394,13 +393,13 @@ async def ubc_course_schedule(
 
 @server.tool(name="ubc_piazza_classes")
 async def ubc_piazza_classes(
-    current_only: bool = True, full: bool = False, ctx: Context | None = None
+    current_only: bool = True, full: bool = False
 ) -> list[dict] | str:
     """List your Piazza classes, this term's by default. Reaches Piazza
     through your Canvas sign-in; no Piazza password is involved."""
     try:
         return await with_piazza(
-            ctx, lambda c: piazza_tools.classes(c, current_only=current_only, full=full)
+            lambda c: piazza_tools.classes(c, current_only=current_only, full=full)
         )
     except SignInRequired as exc:
         return await sign_in_message(exc)
@@ -411,14 +410,13 @@ async def ubc_piazza_classes(
 @server.tool(name="ubc_piazza_feed")
 async def ubc_piazza_feed(
     course: str, unread_only: bool = False, since_days: int = 7, limit: int = 30,
-    full: bool = False, ctx: Context | None = None,
+    full: bool = False
 ) -> list[dict] | str:
     """Recent Piazza posts for a course ("CPSC 340", "cpsc340", or a Canvas
     course code): those updated in the last `since_days`, pinned first, then
     newest. `unread_only` keeps posts you have not opened."""
     try:
         return await with_piazza(
-            ctx,
             lambda c: piazza_tools.feed(
                 c, course, unread_only=unread_only, since_days=since_days,
                 limit=limit, full=full,
@@ -432,14 +430,14 @@ async def ubc_piazza_feed(
 
 @server.tool(name="ubc_piazza_post")
 async def ubc_piazza_post(
-    course: str, number: int, full: bool = False, ctx: Context | None = None
+    course: str, number: int, full: bool = False
 ) -> dict | str:
     """One Piazza post (@number) with its instructor and student answers and
     follow-up discussion. Reading a post marks it as read on Piazza, the same
     as opening it in a browser."""
     try:
         return await with_piazza(
-            ctx, lambda c: piazza_tools.post(c, course, number, full=full)
+            lambda c: piazza_tools.post(c, course, number, full=full)
         )
     except SignInRequired as exc:
         return await sign_in_message(exc)
@@ -449,13 +447,13 @@ async def ubc_piazza_post(
 
 @server.tool(name="ubc_piazza_search")
 async def ubc_piazza_search(
-    course: str, query: str, full: bool = False, ctx: Context | None = None
+    course: str, query: str, full: bool = False
 ) -> list[dict] | str:
     """Search a course's Piazza posts, e.g. to check whether a question was
     already asked."""
     try:
         return await with_piazza(
-            ctx, lambda c: piazza_tools.search(c, course, query, full=full)
+            lambda c: piazza_tools.search(c, course, query, full=full)
         )
     except SignInRequired as exc:
         return await sign_in_message(exc)

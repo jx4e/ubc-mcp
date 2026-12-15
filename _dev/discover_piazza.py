@@ -18,8 +18,8 @@ with the saved CWL session, so no Piazza password is involved. It answers:
   5. whether piazza.com/logic/api answers with those cookies, and the shape
      of user.status and network.get_my_feed
 
-Uses the same saved session as the server (~/.ubc-mcp), signing in again
-only if it has expired. Writes _dev/fixtures/piazza/discovery.json, which is
+Uses the same saved session as the server (~/.ubc-mcp), opening a sign-in
+window only if it has expired. Writes _dev/fixtures/piazza/discovery.json, which is
 gitignored. Every string from Piazza's API is replaced by its length, so the
 output shows structure and never post text, names or emails.
 """
@@ -36,17 +36,14 @@ import httpx
 from playwright.async_api import async_playwright
 
 from ubc_mcp.auth.errors import ServiceUnreachable
-from ubc_mcp.auth.flow import CHROMIUM_ARGS, ensure_session
-from ubc_mcp.auth.login_ui import LocalLoginSurface
-from ubc_mcp.auth.providers import (
-    ChainCredentialProvider,
-    EnvCredentialProvider,
-    FileCredentialProvider,
-)
-from ubc_mcp.auth.stores import FileCredentialStore, FileSessionStore
-from ubc_mcp.auth.targets import CANVAS, host_matches
+from ubc_mcp.auth.flow import CHROMIUM_ARGS
+from ubc_mcp.auth.stores import FileSessionStore
+from ubc_mcp.auth.targets import host_matches
 from ubc_mcp.canvas.client import CanvasClient
 from ubc_mcp.server import current_user_id
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from tests.live_session import live_canvas_session  # noqa: E402
 
 OUT = Path(__file__).parent / "fixtures" / "piazza"
 PIAZZA_HOST = "piazza.com"
@@ -76,16 +73,6 @@ def shape(value):
     if isinstance(value, str):
         return f"<str:{len(value)}>"
     return value
-
-
-class LoudSurface:
-    def __init__(self) -> None:
-        self._inner = LocalLoginSurface()
-
-    async def open(self, *, need_password: bool):
-        handle = await self._inner.open(need_password=need_password)
-        say(f"\n>>> The Canvas session expired. OPEN THIS TO SIGN IN: {handle.url}\n")
-        return handle
 
 
 async def find_piazza_tabs(client: CanvasClient) -> list[dict]:
@@ -234,15 +221,7 @@ async def main(headed: bool) -> None:
 
 
 async def discover(report: dict, headed: bool) -> None:
-    session = await ensure_session(
-        current_user_id(), CANVAS,
-        sessions=FileSessionStore(),
-        credentials=ChainCredentialProvider([
-            EnvCredentialProvider(),
-            FileCredentialProvider(FileCredentialStore()),
-        ]),
-        surface=LoudSurface(),
-    )
+    session = await live_canvas_session(FileSessionStore(), current_user_id())
     say("Canvas session is valid.")
 
     client = CanvasClient(session)

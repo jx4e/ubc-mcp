@@ -165,7 +165,7 @@ async def test_ubc_login_reports_ubcautherror_as_its_message(monkeypatch):
         raise DuoNotApproved("Duo push was denied.")
 
     monkeypatch.setattr(server_module, "login", boom)
-    assert await ubc_login(service="canvas", ctx=None) == "Duo push was denied."
+    assert await ubc_login(service="canvas") == "Duo push was denied."
 
 
 async def test_ubc_login_does_not_swallow_an_unrelated_keyerror(monkeypatch):
@@ -174,7 +174,7 @@ async def test_ubc_login_does_not_swallow_an_unrelated_keyerror(monkeypatch):
 
     monkeypatch.setattr(server_module, "login", boom)
     with pytest.raises(KeyError):
-        await ubc_login(service="canvas", ctx=None)
+        await ubc_login(service="canvas")
 
 
 async def test_canvas_tool_returns_expired_message_with_link_and_opens_page(page, monkeypatch, tmp_path):

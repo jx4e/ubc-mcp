@@ -2,8 +2,8 @@
 
     UBC_LIVE_TESTS=1 uv run pytest tests/canvas/test_live_canvas.py -v -s
 
-The `-s` is not optional: a sign-in URL may be printed and pytest swallows
-stdout without it. Never runs in CI.
+The `-s` is not optional: a sign-in window opens and pytest swallows the
+notice about it without `-s`. Never runs in CI.
 """
 
 import os
@@ -12,15 +12,8 @@ import tempfile
 
 import pytest
 
-from ubc_mcp.auth.flow import ensure_session
-from ubc_mcp.auth.login_ui import LocalLoginSurface
-from ubc_mcp.auth.providers import (
-    ChainCredentialProvider,
-    EnvCredentialProvider,
-    FileCredentialProvider,
-)
-from ubc_mcp.auth.stores import FileCredentialStore, FileSessionStore
-from ubc_mcp.auth.targets import CANVAS
+from tests.live_session import live_canvas_session
+from ubc_mcp.auth.stores import FileSessionStore
 from ubc_mcp.canvas import shape, tools
 from ubc_mcp.canvas.client import CanvasClient
 
@@ -30,28 +23,9 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-class AnnouncingSurface:
-    def __init__(self):
-        self._inner = LocalLoginSurface()
-
-    async def open(self, *, need_password: bool):
-        handle = await self._inner.open(need_password=need_password)
-        print(f"\n>>> OPEN THIS TO SIGN IN: {handle.url}\n", file=sys.stderr, flush=True)
-        return handle
-
-
 async def _client():
     scratch = tempfile.mkdtemp(prefix="ubc-canvas-live-")
-    surface = AnnouncingSurface()
-    session = await ensure_session(
-        "livetest", CANVAS,
-        sessions=FileSessionStore(scratch),
-        credentials=ChainCredentialProvider([
-            EnvCredentialProvider(),
-            FileCredentialProvider(FileCredentialStore(scratch)),
-        ]),
-        surface=surface,
-    )
+    session = await live_canvas_session(FileSessionStore(scratch))
     return CanvasClient(session)
 
 

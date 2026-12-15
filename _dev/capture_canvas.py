@@ -2,7 +2,7 @@
 
     uv run python _dev/capture_canvas.py
 
-Signs in (reusing a stored session if there is one), hits each endpoint the
+Signs in (a sign-in window opens; you sign in by hand), hits each endpoint the
 module uses, strips anything identifying, and writes to
 _dev/fixtures/canvas/. Compare these against the documentation-derived
 fixtures in tests/canvas/ and correct shape.py wherever they disagree.
@@ -22,16 +22,11 @@ import tempfile
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-from ubc_mcp.auth.flow import ensure_session
-from ubc_mcp.auth.login_ui import LocalLoginSurface
-from ubc_mcp.auth.providers import (
-    ChainCredentialProvider,
-    EnvCredentialProvider,
-    FileCredentialProvider,
-)
-from ubc_mcp.auth.stores import FileCredentialStore, FileSessionStore
-from ubc_mcp.auth.targets import CANVAS
+from ubc_mcp.auth.stores import FileSessionStore
 from ubc_mcp.canvas.client import CanvasClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from tests.live_session import live_canvas_session  # noqa: E402
 
 OUT = Path(__file__).parent / "fixtures" / "canvas"
 
@@ -102,30 +97,10 @@ def sanitize(value):
     return value
 
 
-class LoudSurface:
-    def __init__(self):
-        self._inner = LocalLoginSurface()
-
-    async def open(self, *, need_password: bool):
-        handle = await self._inner.open(need_password=need_password)
-        print(f"\n>>> OPEN THIS TO SIGN IN: {handle.url}\n", file=sys.stderr, flush=True)
-        return handle
-
-
 async def main() -> None:
     scratch = tempfile.mkdtemp(prefix="ubc-canvas-capture-")
-    surface = LoudSurface()
-    credentials = ChainCredentialProvider([
-        EnvCredentialProvider(),
-        FileCredentialProvider(FileCredentialStore(scratch)),
-    ])
     print("signing in...", file=sys.stderr, flush=True)
-    session = await ensure_session(
-        "capture", CANVAS,
-        sessions=FileSessionStore(scratch),
-        credentials=credentials,
-        surface=surface,
-    )
+    session = await live_canvas_session(FileSessionStore(scratch), "capture")
 
     client = CanvasClient(session)
     OUT.mkdir(parents=True, exist_ok=True)

@@ -1,15 +1,12 @@
 """On-disk persistence. Everything here takes a root path so tests never
 touch the real home directory, and nothing here knows about MCP.
 
-Credentials are stored as plaintext under 0600. This is a deliberate,
-documented choice — see the "Credential storage" section of the design spec.
-Do not add encryption here: with no OS keystore the key would live beside the
-ciphertext, which would mislead users rather than protect them.
+Sessions are stored under 0600. No password is ever stored; the only
+credential file this module touches is the legacy one it deletes.
 """
 
 import json
 import os
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
@@ -21,12 +18,6 @@ FILE_MODE = 0o600
 
 def default_root() -> Path:
     return Path.home() / ".ubc-mcp"
-
-
-@dataclass(frozen=True)
-class Credentials:
-    username: str
-    password: str = field(repr=False)
 
 
 def _mkdir_private(path: Path, root: Path) -> None:
@@ -86,49 +77,6 @@ class FileSessionStore:
 
     def delete(self, user_id: str, service: str) -> None:
         self._path(user_id, service).unlink(missing_ok=True)
-
-
-class CredentialStore(Protocol):
-    def read(self, user_id: str) -> Credentials | None: ...
-    def write(self, user_id: str, creds: Credentials) -> None: ...
-    def delete(self, user_id: str) -> None: ...
-
-
-class FileCredentialStore:
-    def __init__(self, root: Path | None = None) -> None:
-        self.root = Path(root) if root is not None else default_root()
-
-    @property
-    def path(self) -> Path:
-        return self.root / "credentials.json"
-
-    def _all(self) -> dict:
-        if not self.path.exists():
-            return {}
-        try:
-            data = json.loads(self.path.read_text())
-        except json.JSONDecodeError:
-            return {}
-        return data if isinstance(data, dict) else {}
-
-    def read(self, user_id: str) -> Credentials | None:
-        entry = self._all().get(user_id)
-        if not isinstance(entry, dict):
-            return None
-        try:
-            return Credentials(entry["username"], entry["password"])
-        except KeyError:
-            return None
-
-    def write(self, user_id: str, creds: Credentials) -> None:
-        data = self._all()
-        data[user_id] = {"username": creds.username, "password": creds.password}
-        _write_private(self.path, data, self.root)
-
-    def delete(self, user_id: str) -> None:
-        data = self._all()
-        if data.pop(user_id, None) is not None:
-            _write_private(self.path, data, self.root)
 
 
 def remove_legacy_credentials(root: Path) -> bool:

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Install ubc-mcp: dependencies, the headless browser, and optionally your
-# CWL sign-in and registration with Claude Code.
+# Install ubc-mcp: dependencies, the browser, and optionally registration
+# with Claude Code.
 #
 #     ./install.sh
 #
@@ -34,16 +34,6 @@ uv sync
 step "Installing Chromium for Playwright"
 uv run playwright install chromium
 
-step "CWL sign-in"
-echo "Saving your CWL credentials now means no agent has to start the first"
-echo "sign-in. The password is stored in plaintext at ~/.ubc-mcp/credentials.json."
-if ask "Sign in now?" y; then
-    # A failed or cancelled sign-in should not abort the rest of the install.
-    uv run ubc-mcp-login || echo "Sign-in did not complete. Run 'uv run ubc-mcp-login' later."
-else
-    echo "Skipped. Run 'uv run ubc-mcp-login' any time, or sign in through ubc_login."
-fi
-
 step "Claude Code"
 if ! command -v claude >/dev/null 2>&1; then
     echo "The claude CLI was not found, so ubc-mcp was not registered. To do it later:"
@@ -59,3 +49,4 @@ else
 fi
 
 step "Done"
+echo 'Ask Claude "show my UBC status" and click Sign in with CWL.'
