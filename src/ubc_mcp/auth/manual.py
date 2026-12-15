@@ -30,6 +30,68 @@ from .targets import ServiceTarget, host_matches
 
 SIGN_IN_TIMEOUT: float = 600.0  # 10 minutes: enough for a slow Duo push
 
+# The sign-in window opens at this size, centred, like a pop-up: large enough
+# for UBC's CWL page and Duo's prompt. The address bar stays, so you can see
+# you are on UBC's own page.
+SIGN_IN_WINDOW_SIZE: tuple[int, int] = (520, 760)
+
+_SCREEN_JS = (
+    "({left: screen.availLeft || 0, top: screen.availTop || 0,"
+    " width: screen.availWidth, height: screen.availHeight})"
+)
+
+
+def centred_bounds(screen: dict, size: tuple[int, int] = SIGN_IN_WINDOW_SIZE) -> dict:
+    """Window bounds of `size`, shrunk to fit the screen and centred on it."""
+    width, height = min(size[0], screen["width"]), min(size[1], screen["height"])
+    return {
+        "left": screen["left"] + (screen["width"] - width) // 2,
+        "top": screen["top"] + (screen["height"] - height) // 2,
+        "width": width,
+        "height": height,
+    }
+
+
+# The username box on UBC's CWL login page (authentication.ubc.ca), checked
+# against the real page on 2026-12-15.
+CWL_USERNAME = "#username"
+
+
+async def focus_username(page) -> None:
+    """Best effort: bring the sign-in window forward with the cursor in the
+    CWL username box, so typing goes there and not to an address bar.
+
+    Does nothing on pages without the box (Duo, Canvas), and never raises.
+    """
+    try:
+        if await page.query_selector(CWL_USERNAME) is None:
+            return
+        await page.bring_to_front()
+        await page.focus(CWL_USERNAME)
+    except Exception:  # cosmetic only: never let focus fail a sign-in
+        pass
+
+
+async def centre_window(context, page) -> None:
+    """Best effort: size the sign-in window and centre it on its screen.
+
+    Any failure (a browser without the DevTools window calls, say) leaves the
+    window where the browser put it; signing in goes on either way.
+    """
+    try:
+        screen = await page.evaluate(_SCREEN_JS)
+        cdp = await context.new_cdp_session(page)
+        try:
+            window = await cdp.send("Browser.getWindowForTarget")
+            await cdp.send(
+                "Browser.setWindowBounds",
+                {"windowId": window["windowId"], "bounds": centred_bounds(screen)},
+            )
+        finally:
+            await cdp.detach()
+    except Exception:  # cosmetic only: never let placement fail a sign-in
+        pass
+
 # Every cookie on ubc.ca or a subdomain (Canvas, CWL, and any SSO cookie CWL
 # sets on .ubc.ca) is cleared around every sign-in, and so is every cookie of
 # Instructure's login service: since late 2026 Canvas signs in through
@@ -422,8 +484,12 @@ class PlaywrightWindow:
                 install=self._download,
                 user_data_dir=str(profile_dir),
                 headless=False,
-                args=CHROMIUM_ARGS,
-                viewport=None,
+                args=[*CHROMIUM_ARGS, "--window-size={},{}".format(*SIGN_IN_WINDOW_SIZE)],
+                # Not viewport=None: in Python that still fakes a 1280x720
+                # page and screen, so UBC's page overflowed the window and
+                # centring used the fake screen. no_viewport lets the page
+                # follow the real window.
+                no_viewport=True,
             )
             self._event("opened")
             same_browser = {} if channel is None else {"channel": channel}
@@ -437,6 +503,12 @@ class PlaywrightWindow:
                 await clear_ubc_cookies(context)
                 page = context.pages[0] if context.pages else await context.new_page()
                 page.on("close", on_close)
+
+                async def on_page_ready(_page) -> None:
+                    await focus_username(page)
+
+                page.on("domcontentloaded", on_page_ready)
+                await centre_window(context, page)
                 try:
                     await page.goto(target.entry_url)
                 except PlaywrightError as exc:
