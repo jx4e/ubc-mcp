@@ -154,3 +154,48 @@ def test_enable_user_scope_keeps_non_ascii_as_utf8(tmp_path):
     assert "café ☕".encode("utf-8") in raw
     assert b"\\u" not in raw
     assert json.loads(raw.decode("utf-8"))["mcpServers"]["ubc"]["env"]["NOTE"] == "café ☕"
+
+
+# --- Claude Code plugin ---
+
+
+def _settings(tmp_path, data):
+    path = tmp_path / ".claude" / "settings.json"
+    path.parent.mkdir(exist_ok=True)
+    return _write(path, data)
+
+
+def test_enabled_plugin_counts_as_everywhere(tmp_path):
+    _settings(tmp_path, {"enabledPlugins": {"ubc-mcp@ubc-mcp": True}})
+    assert _detect(tmp_path).code == "plugin"
+
+
+def test_plugin_from_another_marketplace_name_is_detected(tmp_path):
+    _settings(tmp_path, {"enabledPlugins": {"ubc-mcp@jx4e": True}})
+    assert _detect(tmp_path).code == "plugin"
+
+
+def test_disabled_plugin_is_not_an_install(tmp_path):
+    _settings(tmp_path, {"enabledPlugins": {"ubc-mcp@ubc-mcp": False}})
+    assert _detect(tmp_path).code == "no"
+
+
+def test_plugin_with_a_similar_name_is_not_ours(tmp_path):
+    _settings(tmp_path, {"enabledPlugins": {"ubc-mcp-extra@x": True}})
+    assert _detect(tmp_path).code == "no"
+
+
+def test_plugin_outranks_project_scope(tmp_path):
+    _settings(tmp_path, {"enabledPlugins": {"ubc-mcp@ubc-mcp": True}})
+    r = _detect(tmp_path, {"projects": {"/a": {"mcpServers": {"ubc": ENTRY}}}})
+    assert r.code == "plugin"
+
+
+def test_user_scope_outranks_plugin(tmp_path):
+    _settings(tmp_path, {"enabledPlugins": {"ubc-mcp@ubc-mcp": True}})
+    assert _detect(tmp_path, {"mcpServers": {"ubc": ENTRY}}).code == "user"
+
+
+def test_unreadable_settings_mean_no_plugin(tmp_path):
+    _settings(tmp_path, "{not json")
+    assert _detect(tmp_path).code == "no"

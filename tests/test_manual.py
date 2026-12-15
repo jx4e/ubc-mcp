@@ -229,15 +229,17 @@ def test_load_device_treats_naive_value_as_utc(tmp_path, raw):
     [
         "BrowserType.launch_persistent_context: Executable doesn't exist at "
         "/Users/x/Library/Caches/ms-playwright/chromium-1140/chrome-mac/Chromium.app",
+        "BrowserType.launch_persistent_context: Chromium distribution 'chrome' is not found at "
+        "/Users/x/Applications/Google Chrome.app\nRun \"npx playwright install chrome\"",
     ],
 )
-def test_missing_chromium_maps_to_reinstall_message(raw):
+def test_missing_browser_maps_to_install_chrome_message(raw):
     from ubc_mcp.auth.errors import BrowserMissing
     from ubc_mcp.auth.manual import launch_error
 
     err = launch_error(raw)
     assert isinstance(err, BrowserMissing)
-    assert str(err) == "The sign-in browser isn't installed. Reinstall ubc-mcp, then try again."
+    assert str(err) == "Couldn't get a browser to sign in with. Check your internet connection and try again, or install Google Chrome."
     assert "/Users/x" not in str(err)
 
 
@@ -263,6 +265,124 @@ def test_other_launch_errors_are_not_mapped():
     from ubc_mcp.auth.manual import launch_error
 
     assert launch_error("Target page, context or browser has been closed") is None
+
+
+# --- falling back to the Chrome or Edge already installed ---
+
+
+class _LaunchError(Exception):
+    pass
+
+
+def _launcher(failures):
+    """A launch that fails with failures[channel] when that channel has one."""
+    calls = []
+
+    async def launch(**kwargs):
+        channel = kwargs.get("channel")
+        calls.append(channel)
+        if channel in failures:
+            raise _LaunchError(failures[channel])
+        return f"context:{channel}"
+
+    return launch, calls
+
+
+MISSING_CHROMIUM = "Executable doesn't exist at /x/Chromium.app"
+MISSING_CHROME = "Chromium distribution 'chrome' is not found at /x/Google Chrome.app"
+MISSING_EDGE = "Chromium distribution 'msedge' is not found at /x/Microsoft Edge.app"
+
+
+async def test_playwright_chromium_is_used_when_installed():
+    from ubc_mcp.auth.manual import launch_any_browser
+
+    launch, calls = _launcher({})
+    assert await launch_any_browser(launch, _LaunchError, headless=False) == ("context:None", None)
+    assert calls == [None]
+
+
+async def test_falls_back_to_installed_chrome():
+    from ubc_mcp.auth.manual import launch_any_browser
+
+    launch, calls = _launcher({None: MISSING_CHROMIUM})
+    assert await launch_any_browser(launch, _LaunchError) == ("context:chrome", "chrome")
+    assert calls == [None, "chrome"]
+
+
+async def test_falls_back_to_edge_when_chrome_is_missing_too():
+    from ubc_mcp.auth.manual import launch_any_browser
+
+    launch, calls = _launcher({None: MISSING_CHROMIUM, "chrome": MISSING_CHROME})
+    assert await launch_any_browser(launch, _LaunchError) == ("context:msedge", "msedge")
+
+
+async def test_no_browser_at_all_says_install_chrome():
+    from ubc_mcp.auth.errors import BrowserMissing
+    from ubc_mcp.auth.manual import BROWSER_NOT_INSTALLED, launch_any_browser
+
+    launch, _ = _launcher({None: MISSING_CHROMIUM, "chrome": MISSING_CHROME,
+                           "msedge": MISSING_EDGE})
+    with pytest.raises(BrowserMissing, match="install Google Chrome"):
+        await launch_any_browser(launch, _LaunchError)
+    assert "Google Chrome" in BROWSER_NOT_INSTALLED
+
+
+async def test_downloads_chromium_when_no_browser_is_installed():
+    from ubc_mcp.auth.manual import launch_any_browser
+
+    failures = {None: MISSING_CHROMIUM, "chrome": MISSING_CHROME, "msedge": MISSING_EDGE}
+    launch, calls = _launcher(failures)
+
+    async def install():
+        del failures[None]  # Playwright's Chromium is there now
+        return True
+
+    assert await launch_any_browser(launch, _LaunchError, install=install) == ("context:None", None)
+    assert calls == [None, "chrome", "msedge", None]
+
+
+async def test_installed_chrome_means_no_download():
+    from ubc_mcp.auth.manual import launch_any_browser
+
+    launch, _ = _launcher({None: MISSING_CHROMIUM})
+    installs = []
+
+    async def install():
+        installs.append(1)
+        return True
+
+    await launch_any_browser(launch, _LaunchError, install=install)
+    assert installs == []
+
+
+async def test_failed_download_says_install_chrome():
+    from ubc_mcp.auth.errors import BrowserMissing
+    from ubc_mcp.auth.manual import launch_any_browser
+
+    launch, calls = _launcher({None: MISSING_CHROMIUM, "chrome": MISSING_CHROME,
+                               "msedge": MISSING_EDGE})
+
+    async def install():
+        return False
+
+    with pytest.raises(BrowserMissing, match="install Google Chrome"):
+        await launch_any_browser(launch, _LaunchError, install=install)
+    assert calls == [None, "chrome", "msedge"]
+
+
+async def test_other_launch_failures_do_not_try_another_browser():
+    from ubc_mcp.auth.errors import BrowserMissing
+    from ubc_mcp.auth.manual import launch_any_browser
+
+    launch, calls = _launcher({None: "cannot open display: :0"})
+    with pytest.raises(BrowserMissing, match="Couldn't open a browser window"):
+        await launch_any_browser(launch, _LaunchError)
+    assert calls == [None]
+
+    launch, calls = _launcher({None: "something unexpected"})
+    with pytest.raises(_LaunchError):
+        await launch_any_browser(launch, _LaunchError)
+    assert calls == [None]
 
 
 # --- which cookies a sign-in clears ---

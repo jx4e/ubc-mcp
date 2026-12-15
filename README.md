@@ -128,8 +128,43 @@ and a Duo approval from you.
 
 ## Install
 
+### Claude Code (recommended)
+
+Type this in Claude Code, then restart it:
+
+```
+/plugin install ubc-mcp --marketplace jx4e/ubc-mcp
+```
+
+That is all. On older Claude Code (before 2.1.275), use two commands instead:
+
+```
+/plugin marketplace add jx4e/ubc-mcp
+/plugin install ubc-mcp@ubc-mcp
+```
+
+Nothing else needs installing first. The plugin starts the server through
+`bin/ubc-mcp-plugin`, which on first start:
+
+- uses [uv](https://docs.astral.sh/uv/) if you have it, or installs it once
+  into `~/.ubc-mcp/uv` (nothing added to your `PATH`, no shell profile edited);
+- has uv fetch Python 3.13 and the locked dependencies. This takes a few
+  seconds; later starts take under one.
+
+The first sign-in needs a browser window. ubc-mcp uses Playwright's Chromium
+if it is there, else the Google Chrome or Microsoft Edge you already have.
+With none of them, it downloads Playwright's Chromium (about 550 MB on disk,
+a minute or so) and the status page says so while it does.
+
+Tested on macOS. Windows needs Git Bash, which Claude Code uses anyway, but
+has not been tried.
+
+### From a clone
+
+For working on ubc-mcp itself:
+
 ```bash
-git clone <this repo> && cd ubc-mcp
+git clone https://github.com/jx4e/ubc-mcp && cd ubc-mcp
 ./install.sh
 ```
 
@@ -181,6 +216,11 @@ Everything is under `~/.ubc-mcp/`, and nothing leaves your computer.
 | `browser-profile/` | The sign-in window's browser profile, which is how Duo recognises this device | `0700` |
 | `device.json` | When Duo's trust for this device expires | `0600` |
 | `sign-in.lock` | Present only while a sign-in window is open | `0600` |
+| `uv/` | uv itself, only if the plugin had to install it | |
+
+Programs, as opposed to your data, live in the usual shared places: uv keeps
+Python and the dependencies in its cache, and Playwright keeps a downloaded
+Chromium in its own (`~/Library/Caches/ms-playwright` on macOS).
 
 No password is stored anywhere. Earlier versions kept one in
 `credentials.json`; that file is deleted automatically the first time the

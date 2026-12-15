@@ -171,6 +171,7 @@ function render(s) {
   else set('desktop', "Couldn't check", 'warn');
 
   if (i.code === 'user') set('code', '✓ Everywhere', 'ok', 'Available in every project');
+  else if (i.code === 'plugin') set('code', '✓ Everywhere', 'ok', 'Installed as a plugin');
   else if (i.code === 'project') set('code', 'Only in ' + i.code_projects.map(folderName).join(', '),
                                      'warn', '', i.code_projects.join('\n'));
   else if (i.code === 'no') set('code', 'Not installed', 'muted');
@@ -182,13 +183,14 @@ function render(s) {
     lastSignIn = key;
     if (si.state !== 'idle') note = {text: si.message, kind: si.state === 'ok' ? 'ok' : si.state === 'error' ? 'error' : ''};
   }
-  const waiting = si.state === 'running' || si.state === 'elsewhere';
+  const waiting = si.state === 'running' || si.state === 'downloading' || si.state === 'elsewhere';
   const btn = $('signin');
   btn.disabled = waiting || busy;
   btn.className = 'btn ' + (working && !waiting ? 'secondary' : 'primary');
   $('spin').hidden = !waiting;
   $('signin-label').textContent =
     si.state === 'running' ? 'Finish signing in in the window that opened…'
+    : si.state === 'downloading' ? 'Getting the sign-in browser ready…'
     : si.state === 'elsewhere' ? 'Signing in in another window…'
     : working ? 'Sign in again' : 'Sign in with CWL';
   $('hint').hidden = working || waiting;
