@@ -5,13 +5,14 @@ the University of British Columbia.
 
 ## What works today
 
-CWL single sign-on with Duo, exposed as three MCP tools:
+CWL single sign-on with Duo, exposed as four MCP tools:
 
 | Tool | What it does |
 |---|---|
-| `ubc_login(service="canvas")` | Ensures a valid session. Does nothing if one already exists. |
+| `ubc_status()` | Opens a status page on your computer: where ubc-mcp is installed, whether you are signed in, and a **Sign in with CWL** button. |
+| `ubc_login(service="canvas")` | Checks the sign-in. If it is not working, opens the status page so you can sign in. |
 | `ubc_auth_status()` | Which services have a saved session, and the Duo trust window. |
-| `ubc_logout(service=None, forget_password=False)` | Deletes saved sessions, optionally the stored password. |
+| `ubc_logout(service=None, forget_device=False)` | Deletes saved sessions. With `forget_device=True` it also forgets this device, so Duo asks again. |
 
 Canvas is the only CWL service wired up so far; Piazza signs in through it
 (see "Piazza" below). Adding Workday or SSC means adding a `ServiceTarget`
@@ -27,7 +28,7 @@ record, not new authentication code.
 | `ubc_canvas_announcements(course_id=None, since_days=14)` | Recent announcements |
 | `ubc_canvas_modules(course_id)` | Modules and their items |
 
-Every tool signs you in automatically if needed, and takes `full=True` to
+Every tool needs you to be signed in (see "Signing in" below), and takes `full=True` to
 return Canvas's untrimmed JSON instead of the summarised fields.
 
 **Grades are coursework only.** `ubc_canvas_grades` reports what an instructor
@@ -111,39 +112,19 @@ if it breaks.
 
 ## Known limitations
 
-These are not edge cases — read them before you trust this with your CWL
-password.
+**Local only, and it needs a display.** Signing in opens a real browser
+window on your computer, and the status page is served on `127.0.0.1`. It
+will not work on a remote machine, in a container or over SSH without a
+screen.
 
-**Your CWL password is stored in plaintext.** It lives at
-`~/.ubc-mcp/credentials.json`, mode `0600`. This is deliberate: without an
-OS keystore, an encryption key would have to sit on the same disk as the
-ciphertext, so calling it "encrypted" would misrepresent the protection it
-actually gives you. In practice this means any other process running as your
-user account can open and read that file, and it rides along unencrypted in
-whatever backs up or syncs your home directory (Time Machine, Dropbox, an
-rsync job, and so on). See "Where your data lives" below for how to avoid
-having it on disk at all.
-
-**The sign-in link isn't always kept out of the model's view.** Normally the
-sign-in page is delivered by MCP's URL-mode elicitation: your MCP client
-opens the link itself, out of band, so the token-bearing URL never enters
-the conversation the model sees. If your client doesn't support URL-mode
-elicitation, the server falls back to printing that same link as a plain
-message the model does see. The link is still bounded — it only serves
-`127.0.0.1`, it works once, and it expires after five minutes — but the
-fallback path is not equivalent to the main one, and you should assume the
-model has seen the link when your client needs the fallback.
-
-**The login flow is tied to UBC's current pages.** The CWL and Duo form
-selectors (in `src/ubc_mcp/auth/cwl.py`) and Canvas's entry, host and
+**The sign-in is tied to UBC's current pages.** Canvas's entry, host and
 session-probe URLs (in `src/ubc_mcp/auth/targets.py`) were checked against a
 real CWL sign-in on 2026-09-09 — `_dev/FINDINGS.md` records what the pages
 actually send, including a Duo trust-window bug that check caught. They are
-still constants. If UBC changes its login page or Duo changes its prompt,
-`ubc_login` will fail partway through until they are corrected.
-`_dev/discover_canvas.py` re-captures the pages (headed, so you can watch)
-and `_dev/diagnose_login.py` runs the flow end to end with timings; both need
-a real sign-in and a Duo approval from you.
+still constants. If UBC changes its login flow, signing in or the session
+check can fail until they are corrected. `_dev/discover_canvas.py`
+re-captures the pages (headed, so you can watch); it needs a real sign-in
+and a Duo approval from you.
 
 ## Install
 
@@ -153,8 +134,7 @@ git clone <this repo> && cd ubc-mcp
 ```
 
 The script needs [uv](https://docs.astral.sh/uv/). It runs `uv sync` and
-`uv run playwright install chromium`, then asks two questions: whether to
-sign in now (the `ubc-mcp-login` step below), and whether to register the
+`uv run playwright install chromium`, then asks whether to register the
 server with Claude Code for all your projects. It is safe to re-run, and it
 leaves an existing `ubc` registration alone.
 
@@ -164,23 +144,6 @@ To do the same by hand:
 uv sync
 uv run playwright install chromium
 ```
-
-Optionally, save your CWL credentials now from the terminal, so no agent
-has to start the first sign-in:
-
-```bash
-uv run ubc-mcp-login               # asks for username and password, signs in once, saves both
-uv run ubc-mcp-login --no-verify   # saves them without signing in (no Duo push)
-```
-
-By default this does one real sign-in, so you approve a Duo push here (the
-terminal prints the code to enter in Duo Mobile) and a
-mistyped password is caught right away. It saves the session along with the
-password, including Duo's trust cookie, so the server's later sign-ins stay
-silent until that trust expires. The password is stored in the same
-plaintext file the server uses (see "Where your data lives"). If CWL
-rejects the password three times, nothing is saved. Run it again any time
-your CWL password changes.
 
 Register with Claude Code:
 
@@ -193,48 +156,38 @@ directory.
 
 ## Signing in
 
-Call `ubc_login`. What happens depends on what is still valid:
+1. Ask Claude "show my UBC status". A page opens on your computer showing
+   what is installed and whether you are signed in.
+2. Click **Sign in with CWL**.
+3. A browser window opens on UBC's own sign-in page. Sign in there as you
+   normally would, including the Duo prompt. Your password goes only to
+   UBC's page: ubc-mcp never sees it, never stores it, and it never reaches
+   Claude.
+4. The window closes by itself and the page shows you are signed in.
 
-- **Valid session** — nothing. The tool returns immediately.
-- **Expired session, CWL still valid** — a silent headless re-login.
-- **CWL expired, Duo trust valid** — silent re-login with the stored password.
-- **Duo trust expired** — a page opens saying to approve the push on your phone,
-  and shows the verification code Duo asks you to type into Duo Mobile.
-- **First run** — that page also asks for your CWL password.
-
-The page stays with you for the whole sign-in. After you submit your
-password it shows a spinner while the headless browser signs in and checks
-whether Duo is needed; if a push goes out it tells you to check your phone
-and shows the code from Duo's screen to enter in Duo Mobile;
-and it ends with a tick once you are signed in. A rejected password brings
-the form back on the same page with the reason, so there is never a second
-link to find.
-
-The page is served on `127.0.0.1` on your own machine, at a single-use link
-that expires in five minutes. Your password is POSTed to that local page and
-never passes through the assistant, the model, or the conversation. (The
-*link itself* usually stays out of the conversation too, but not always —
-see "The sign-in link isn't always kept out of the model's view" above.)
+When your sign-in runs out, Claude tells you and opens the status page again;
+click **Sign in with CWL** once more. Duo remembers this device for a while,
+so most of the time that is quicker than the first sign-in.
 
 ## Where your data lives
 
+Everything is under `~/.ubc-mcp/`, and nothing leaves your computer.
+
 | Path | Contents | Mode |
 |---|---|---|
-| `~/.ubc-mcp/credentials.json` | CWL username and password, **plaintext** | `0600` |
-| `~/.ubc-mcp/sessions/<user>/<service>.json` | Session cookies and the Duo trust cookie | `0600` |
-| `~/.ubc-mcp/sessions/<user>/piazza.json` | Piazza session cookies, from the Canvas launch | `0600` |
+| `sessions/<user>/<service>.json` | Session cookies and the Duo trust cookie (Canvas) | `0600` |
+| `sessions/<user>/piazza.json` | Piazza session cookies, from the Canvas launch | `0600` |
+| `browser-profile/` | The sign-in window's browser profile, which is how Duo recognises this device | `0700` |
+| `device.json` | When Duo's trust for this device expires | `0600` |
+| `sign-in.lock` | Present only while a sign-in window is open | `0600` |
 
-**The password is stored in plaintext.** This is deliberate. Without an OS
-keystore, a decryption key would have to sit on the same disk as the
-ciphertext, so calling it encrypted would misrepresent the protection. What
-this means for you: any program running as your user account can read the
-file, and it is included in anything that backs up or syncs your home
-directory.
+No password is stored anywhere. Earlier versions kept one in
+`credentials.json`; that file is deleted automatically the first time the
+server starts.
 
-If you would rather not have it on disk at all, set
-`UBC_CWL_USERNAME` / `UBC_CWL_PASSWORD` in your MCP config (these take
-precedence over the file), or run `ubc_logout(forget_password=True)` after
-each session to delete it.
+Anyone who can read a session file can act as you on that service until it
+expires, so treat `~/.ubc-mcp/` like a set of logins. `ubc_logout` deletes the
+sessions; `ubc_logout(forget_device=True)` also forgets the device.
 
 ## Development
 
@@ -249,23 +202,15 @@ UBC_LIVE_TESTS=1 uv run pytest tests/piazza/test_live_piazza.py -v -s   # real P
 
 The live tests in `tests/test_live.py` and `tests/canvas/test_live_canvas.py`
 are skipped unless `UBC_LIVE_TESTS=1` is set, so they never run in CI and
-never run by accident. They perform a real CWL login against UBC and need a
-Duo push approved on your own phone, so they are not something to run
-unattended. The login flow itself was verified end to end on 2026-09-09
-(`_dev/FINDINGS.md` has the timings). The Canvas live test is the only check
-that Canvas's real response shapes match what `shape.py` assumes — the unit
-fixtures cannot catch that (see "Fixture caveat" above).
+never run by accident. They open the real sign-in window and need you to
+sign in and approve Duo on your own phone, so they are not something to run
+unattended. The Canvas live test is the only check that Canvas's real
+response shapes match what `shape.py` assumes — the unit fixtures cannot
+catch that (see "Fixture caveat" above).
 
-The `-s` flag above is not optional. The tests drive the auth package
-directly, with no MCP client in the loop, so nothing prints the sign-in URL
-for you unless the test does it itself — without `-s`, pytest captures that
-print and a run that needs a password or a fresh Duo push just hangs with
-no visible way to proceed. There are two ways to run them:
-
-- **Nothing pre-set** — a URL is printed to the terminal; open it, enter
-  your CWL password, and approve the Duo push when it arrives.
-- **`UBC_CWL_USERNAME` / `UBC_CWL_PASSWORD` pre-set** — no page or URL is
-  needed; the Duo push still arrives on your phone and still needs approval.
+The `-s` flag above is not optional: without it pytest captures the notice
+that a sign-in window is opening. A saved Canvas session is reused when it
+still works, so the window only opens when you need to sign in.
 
 Auth design: `docs/superpowers/specs/2026-08-31-cwl-auth-design.md`
 Canvas design: `docs/superpowers/specs/2026-09-09-canvas-module-design.md`
