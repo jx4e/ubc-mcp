@@ -10,6 +10,7 @@ from ubc_mcp.auth.errors import LoginCancelled, ServiceUnreachable, SignInInProg
 from ubc_mcp.auth.manual import (
     Device,
     SignInLock,
+    clear_after_close,
     forget_device,
     load_device,
     save_device,
@@ -165,3 +166,35 @@ async def test_overlapping_sign_ins_in_one_process_are_refused(tmp_path):
     gate.set()
     await first
     assert not (tmp_path / "sign-in.lock").exists()
+
+
+async def test_clear_after_close_never_masks_the_original_error(tmp_path):
+    async def launch():
+        raise RuntimeError("profile locked")
+
+    async def clear(ctx):
+        raise AssertionError("not reached")
+
+    with pytest.raises(LoginCancelled):
+        try:
+            raise LoginCancelled("Sign-in cancelled.")
+        finally:
+            await clear_after_close(launch, clear)
+
+
+async def test_clear_after_close_clears_and_closes_the_cleaner():
+    events = []
+
+    class Ctx:
+        async def close(self):
+            events.append("close")
+
+    async def launch():
+        return Ctx()
+
+    async def clear(ctx):
+        events.append("clear")
+        raise RuntimeError("boom")
+
+    await clear_after_close(launch, clear)
+    assert events == ["clear", "close"]

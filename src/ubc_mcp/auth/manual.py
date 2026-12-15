@@ -197,6 +197,24 @@ async def sign_in(
         lock.release()
 
 
+async def clear_after_close(launch, clear) -> None:
+    """Best-effort: reopen the profile via `launch` and run `clear` on it. Any
+    failure (e.g. the dying browser still holds the profile lock) is swallowed
+    so it can never replace the sign-in's own result or exception."""
+    cleaner = None
+    try:
+        cleaner = await launch()
+        await clear(cleaner)
+    except Exception:  # noqa: BLE001 - deliberately silent; nothing sensitive to log
+        pass
+    finally:
+        if cleaner is not None:
+            try:
+                await cleaner.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
 class PlaywrightWindow:
     """Headed Chromium on a persistent profile. Code navigates once; after
     that only the user acts."""
@@ -214,9 +232,8 @@ class PlaywrightWindow:
             context = await p.chromium.launch_persistent_context(
                 str(profile_dir), headless=False, args=CHROMIUM_ARGS, viewport=None
             )
+            closed: asyncio.Future = asyncio.get_running_loop().create_future()
             try:
-                closed: asyncio.Future = asyncio.get_running_loop().create_future()
-
                 def on_close(*_args) -> None:
                     if not closed.done():
                         closed.set_result(None)
@@ -266,17 +283,20 @@ class PlaywrightWindow:
                     try:
                         await clear(context)
                     except PlaywrightError:
-                        # The user closed the window, so the context is gone
-                        # and can't be touched. Chromium has already written
-                        # its cookies to the profile: reopen it headless, only
-                        # to clear them, and close it again.
-                        cleaner = await p.chromium.launch_persistent_context(
-                            str(profile_dir), headless=True, args=CHROMIUM_ARGS
-                        )
-                        try:
-                            await clear(cleaner)
-                        finally:
-                            await cleaner.close()
+                        await asyncio.sleep(0)  # let a pending close event land
+                        if closed.done():
+                            # The user closed the window, so the context is
+                            # gone. Chromium already wrote its cookies to the
+                            # profile: reopen it headless just to clear them.
+                            await clear_after_close(
+                                lambda: p.chromium.launch_persistent_context(
+                                    str(profile_dir),
+                                    headless=True,
+                                    args=CHROMIUM_ARGS,
+                                    timeout=10_000,
+                                ),
+                                clear,
+                            )
                 finally:
                     try:
                         await context.close()
