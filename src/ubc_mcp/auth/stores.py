@@ -84,5 +84,8 @@ def remove_legacy_credentials(root: Path) -> bool:
     path = Path(root) / "credentials.json"
     if not path.exists():
         return False
-    path.unlink()
+    try:
+        path.unlink()
+    except OSError:
+        return False  # never let an odd file stop the server from starting
     return True

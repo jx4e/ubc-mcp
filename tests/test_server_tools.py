@@ -239,6 +239,13 @@ def test_remove_legacy_credentials_noop_when_absent(tmp_path):
     assert remove_legacy_credentials(tmp_path) is False
 
 
+def test_remove_legacy_credentials_never_raises_on_a_directory(tmp_path):
+    (tmp_path / "credentials.json").mkdir()
+    (tmp_path / "credentials.json" / "x").write_text("{}")
+    assert remove_legacy_credentials(tmp_path) is False
+    assert (tmp_path / "credentials.json").is_dir()
+
+
 # --- ubc_logout: the registered tool's own validation ---
 
 
