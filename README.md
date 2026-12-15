@@ -1,13 +1,16 @@
 <div align="center">
 
-# ubc-mcp
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark-white.svg">
+  <img src="docs/brand/wordmark-black.svg" alt="ubc-mcp" width="300">
+</picture>
 
 **Your UBC life, inside Claude.** Canvas, Piazza, and course websites behind CWL single sign-on — exposed as MCP tools.
 
-![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
-![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-D97757)
-![Platform](https://img.shields.io/badge/platform-macOS-000000?logo=apple&logoColor=white)
-![Status](https://img.shields.io/badge/scope-read--only-success)
+![Python](https://img.shields.io/badge/python-3.12%2B-0B0B0B?style=flat-square&logo=python&logoColor=white&labelColor=202020)
+![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-0B0B0B?style=flat-square&labelColor=202020)
+![Platform](https://img.shields.io/badge/platform-macOS-0B0B0B?style=flat-square&logo=apple&logoColor=white&labelColor=202020)
+![Scope](https://img.shields.io/badge/scope-read--only-35C46A?style=flat-square&labelColor=202020)
 
 <sub>Unofficial. Not affiliated with or endorsed by the University of British Columbia.</sub>
 
@@ -228,11 +231,21 @@ directory.
 1. Ask Claude "show my UBC status". A page opens on your computer showing
    what is installed and whether you are signed in.
 2. Click **Sign in with CWL**.
-3. A browser window opens on UBC's own sign-in page. Sign in there as you
-   normally would, including the Duo prompt. Your password goes only to
-   UBC's page: ubc-mcp never sees it, never stores it, and it never reaches
-   Claude.
+3. A small window opens in the middle of your screen on UBC's own sign-in
+   page, with the cursor already in the username box. Sign in there as you
+   normally would, including the Duo prompt. The address bar stays visible,
+   so you can check you are on `authentication.ubc.ca`. Your password goes
+   only to UBC's page: ubc-mcp never sees it, never stores it, and it never
+   reaches Claude.
 4. The window closes by itself and the page shows you are signed in.
+
+<p align="center">
+  <img src="docs/brand/status-page.png" alt="The ubc-mcp status page after signing in: Canvas working, Piazza ready, Duo will ask next time, installed in Claude Code as a plugin" width="520">
+</p>
+
+The sign-in can't happen inside the status page itself: UBC's login and Duo
+refuse to load in a frame, and ubc-mcp needs its own browser window to keep
+the session it signs in to.
 
 When your sign-in runs out, Claude tells you and opens the status page again;
 click **Sign in with CWL** once more. Expect to approve a Duo push each time:
@@ -301,3 +314,21 @@ still works, so the window only opens when you need to sign in.
 
 Read-only authentication. This project never registers for courses, never
 drops them, and never submits a form on your behalf.
+
+## Credits
+
+The ubc-mcp logo is drawn from outlines of
+[Pacifico](https://fonts.google.com/specimen/Pacifico) by Vernon Adams,
+used under the [SIL Open Font License 1.1](https://openfontlicense.org).
+
+Brand files live in [`docs/brand/`](docs/brand/):
+
+| File | Use |
+|---|---|
+| `wordmark-black.svg` / `wordmark-white.svg` | The logo, for light and dark backgrounds |
+| `icon-u.svg` | App icon and favicon: a white "u" on a black rounded square |
+| `loader-black.svg` / `loader-white.svg` | Loading animation that writes "ubc-mcp" stroke by stroke |
+| `status-page.png` | Screenshot of the status page, used above |
+
+Colours: background `#0B0B0B`, cards `#151515`, text `#FFFFFF`, muted
+`#A3A3A3`, status green `#35C46A`.
