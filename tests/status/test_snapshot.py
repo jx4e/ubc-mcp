@@ -1,6 +1,7 @@
 import json
 from datetime import UTC, datetime, timedelta
 
+from ubc_mcp.auth.errors import ServiceUnreachable
 from ubc_mcp.auth.manual import Device, save_device
 from ubc_mcp.auth.session import Session
 from ubc_mcp.auth.stores import FileSessionStore
@@ -68,6 +69,19 @@ async def test_expired_session(tmp_path):
     status = await _build(tmp_path, _probe(False))
     assert status["canvas"] == {"state": "expired", "saved": "2026-11-11"}
     assert status["piazza"] == {"state": "needs_canvas"}
+
+
+async def test_unreachable_canvas_is_not_expired(tmp_path):
+    FileSessionStore(tmp_path).save(_session())
+    FileSessionStore(tmp_path).save(_session("piazza"))
+
+    async def offline(session, target):
+        raise ServiceUnreachable("Can't reach Canvas right now.")
+
+    status = await _build(tmp_path, offline)
+    assert status["canvas"] == {"state": "unreachable", "saved": "2026-11-11"}
+    assert status["piazza"] == {"state": "needs_canvas"}
+    assert summary_text(status).splitlines()[0] == "Canvas: can't reach Canvas right now"
 
 
 async def test_duo_days_from_device_record_even_after_sign_out(tmp_path):

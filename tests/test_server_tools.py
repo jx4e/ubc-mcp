@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 import ubc_mcp.server as server_module
-from ubc_mcp.auth.errors import DuoNotApproved, SignInRequired
+from ubc_mcp.auth.errors import DuoNotApproved, ServiceUnreachable, SignInRequired
 from ubc_mcp.auth.manual import Device, load_device, save_device
 from ubc_mcp.auth.session import Session
 from ubc_mcp.auth.stores import FileSessionStore, remove_legacy_credentials
@@ -189,6 +189,35 @@ async def test_canvas_tool_returns_expired_message_with_link_and_opens_page(page
     out = await server_module.ubc_canvas_courses()
     assert out == SIGN_IN_EXPIRED.format(url=URL)
     assert page.opens == [False]
+
+
+async def test_canvas_tool_when_offline_says_so_and_does_not_open_page(page, monkeypatch, tmp_path):
+    store = FileSessionStore(tmp_path)
+    store.save(_session())
+    monkeypatch.setattr("ubc_mcp.server._default_sessions", lambda: store)
+
+    async def offline(*a, **k):
+        raise ServiceUnreachable("Can't reach Canvas right now. Check your connection and try again.")
+
+    monkeypatch.setattr("ubc_mcp.server.probe_session", offline)
+    out = await server_module.ubc_canvas_courses()
+    assert out == "Can't reach Canvas right now. Check your connection and try again."
+    assert page.opens == []
+    assert store.load("jake", "canvas") is not None  # not treated as expired
+    with pytest.raises(ServiceUnreachable):
+        await server_module.with_canvas(lambda c: None, user_id="jake")
+
+
+async def test_auth_status_when_offline_reports_unreachable(tmp_path, monkeypatch):
+    store = FileSessionStore(tmp_path)
+    store.save(_session())
+
+    async def offline(*a, **k):
+        raise ServiceUnreachable("offline")
+
+    monkeypatch.setattr("ubc_mcp.status.snapshot.probe_session", offline)
+    out = await auth_status(user_id="jake", sessions=store, root=tmp_path, installs=_installs)
+    assert "Canvas: can't reach Canvas right now" in out
 
 
 async def test_whats_due_without_session_returns_never_message(page, monkeypatch, tmp_path):

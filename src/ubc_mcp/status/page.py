@@ -32,7 +32,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from ..auth.errors import SignInInProgress, UbcAuthError
+from ..auth.errors import ServiceUnreachable, SignInInProgress, UbcAuthError
 from ..auth.flow import probe_session
 from ..auth.manual import SIGN_IN_TIMEOUT, SignInLock, SignInWindow, forget_device, sign_in
 from ..auth.stores import SessionStore
@@ -110,8 +110,10 @@ class StatusPage:
         self._last_open: float | None = None
         self._finished_since_open = False
 
-        # (session created_at, result, when) for the Canvas probe.
-        self._probe_cache: tuple[object, bool, float] | None = None
+        # (session created_at, result, when) for the Canvas probe. The result
+        # is a bool or the ServiceUnreachable it raised: an outage is cached
+        # too, so an offline page doesn't retry Canvas every 1.5 s.
+        self._probe_cache: tuple[object, bool | ServiceUnreachable, float] | None = None
         self._probe_lock = asyncio.Lock()
 
     @property
@@ -197,9 +199,15 @@ class StatusPage:
             now = self._clock()
             cached = self._probe_cache
             if cached and cached[0] == session.created_at and now - cached[2] < PROBE_CACHE_FOR:
-                return cached[1]
-            result = await self._probe(session, target)
-            self._probe_cache = (session.created_at, result, now)
+                result = cached[1]
+            else:
+                try:
+                    result = await self._probe(session, target)
+                except ServiceUnreachable as exc:
+                    result = exc
+                self._probe_cache = (session.created_at, result, now)
+            if isinstance(result, ServiceUnreachable):
+                raise ServiceUnreachable(str(result))
             return result
 
     def _invalidate(self) -> None:

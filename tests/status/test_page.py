@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
-from ubc_mcp.auth.errors import LoginCancelled
+from ubc_mcp.auth.errors import LoginCancelled, ServiceUnreachable
 from ubc_mcp.auth.manual import Device, load_device, save_device
 from ubc_mcp.auth.session import Session
 from ubc_mcp.auth.stores import FileSessionStore
@@ -58,6 +58,8 @@ class Probe:
 
     async def __call__(self, session, target):
         self.calls += 1
+        if isinstance(self.result, BaseException):
+            raise self.result
         return self.result
 
 
@@ -350,6 +352,33 @@ async def test_state_caches_canvas_probe_for_30s_and_sign_out_invalidates(tmp_pa
         s = (await c.get(_base(page) + "/state")).json()
         assert probe.calls == 3
         assert s["canvas"]["state"] == "working"
+
+
+async def test_unreachable_canvas_is_reported_and_cached(tmp_path):
+    _save(tmp_path)
+    probe, clock = Probe(ServiceUnreachable("Can't reach Canvas right now.")), Clock()
+    page = _make(tmp_path, probe=probe, clock=clock)
+    async with _client(page) as c:
+        s = (await c.get(_base(page) + "/state")).json()
+        assert s["canvas"]["state"] == "unreachable"
+        assert s["piazza"]["state"] == "needs_canvas"
+        clock.t = 29
+        s = (await c.get(_base(page) + "/state")).json()
+        assert s["canvas"]["state"] == "unreachable"
+        assert probe.calls == 1
+        clock.t = 31
+        probe.result = True
+        s = (await c.get(_base(page) + "/state")).json()
+        assert s["canvas"]["state"] == "working"
+        assert probe.calls == 2
+
+
+def test_page_html_renders_unreachable_as_a_warning():
+    from importlib.resources import files
+
+    html = (files("ubc_mcp.status") / "page.html").read_text(encoding="utf-8")
+    assert "c.state === 'unreachable'" in html
+    assert "set('canvas', \"Can't reach Canvas\", 'warn'" in html
 
 
 async def test_finished_sign_in_invalidates_probe_cache(tmp_path):

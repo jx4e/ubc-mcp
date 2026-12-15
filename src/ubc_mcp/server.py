@@ -209,6 +209,8 @@ async def with_canvas(fn, user_id: str | None = None):
     Never signs in: that is the user's click on the status page. With no
     session, or one that fails its probe, or one that 401s mid-call (the
     session is deleted so it is not probed again), raises `SignInRequired`.
+    When Canvas can't be reached at all, the probe's `ServiceUnreachable`
+    propagates instead: the tools return its message and open nothing.
     """
     target = get_target("canvas")
     user_id = user_id or current_user_id()

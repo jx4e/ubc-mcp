@@ -4,7 +4,8 @@
 Canvas is the only service we probe over the network, and only when a session
 is saved: with nothing saved the answer is "never" and there is nothing to
 ask. Piazza hangs off Canvas, so it is only "ready" or "first_use" while
-Canvas works. Duo trust comes from the device record, not the session, so it
+Canvas works. A probe that can't reach Canvas at all reports "unreachable",
+never "expired": being offline is not a reason to sign in again. Duo trust comes from the device record, not the session, so it
 survives a sign-out. Nothing here reads cookie values into the output; only
 dates, states and install facts leave this module.
 """
@@ -15,6 +16,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ..auth.errors import ServiceUnreachable
 from ..auth.flow import probe_session
 from ..auth.manual import load_device
 from ..auth.stores import SessionStore
@@ -34,17 +36,21 @@ async def build_status(
     sessions: SessionStore,
     root: Path,
     installs: Callable[[], Installs],
-    probe=probe_session,
+    probe=None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> dict:
     current = now()
+    probe = probe or probe_session
     canvas_session = sessions.load(user_id, CANVAS.name)
     if canvas_session is None:
         canvas = {"state": "never", "saved": None}
     else:
-        working = await probe(canvas_session, CANVAS)
+        try:
+            state = "working" if await probe(canvas_session, CANVAS) else "expired"
+        except ServiceUnreachable:
+            state = "unreachable"  # offline or Canvas down: not an expiry
         canvas = {
-            "state": "working" if working else "expired",
+            "state": state,
             "saved": canvas_session.created_at.date().isoformat(),
         }
 
@@ -75,6 +81,8 @@ def summary_text(status: dict) -> str:
         canvas_line = f"working (signed in {canvas['saved']})"
     elif canvas["state"] == "expired":
         canvas_line = f"expired (signed in {canvas['saved']})"
+    elif canvas["state"] == "unreachable":
+        canvas_line = "can't reach Canvas right now"
     else:
         canvas_line = "not signed in"
 

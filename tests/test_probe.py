@@ -1,7 +1,9 @@
 from datetime import UTC, datetime
 
 import httpx
+import pytest
 
+from ubc_mcp.auth.errors import ServiceUnreachable
 from ubc_mcp.auth.flow import probe_session
 from ubc_mcp.auth.session import Session
 from ubc_mcp.auth.targets import CANVAS
@@ -55,11 +57,31 @@ async def test_probe_false_on_401():
         assert await probe_session(_session(), CANVAS, client=c) is False
 
 
-async def test_probe_false_on_network_error():
+@pytest.mark.parametrize(
+    "exc", [httpx.ConnectError("boom"), httpx.ReadTimeout("slow"), httpx.RemoteProtocolError("x")]
+)
+async def test_probe_raises_unreachable_on_network_error(exc):
+    """Offline is not "signed out": it must not send the user to sign in."""
     def handler(request):
-        raise httpx.ConnectError("boom")
+        raise exc
 
     async with _client(handler) as c:
+        with pytest.raises(ServiceUnreachable) as info:
+            await probe_session(_session(), CANVAS, client=c)
+    assert "Canvas" in str(info.value)
+    assert "boom" not in str(info.value)
+
+
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
+async def test_probe_raises_unreachable_on_5xx(status):
+    async with _client(lambda r: httpx.Response(status)) as c:
+        with pytest.raises(ServiceUnreachable):
+            await probe_session(_session(), CANVAS, client=c)
+
+
+@pytest.mark.parametrize("status", [403, 404, 429])
+async def test_probe_false_on_other_4xx(status):
+    async with _client(lambda r: httpx.Response(status)) as c:
         assert await probe_session(_session(), CANVAS, client=c) is False
 
 

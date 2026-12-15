@@ -152,12 +152,13 @@ function render(s) {
   const c = s.canvas, working = c.state === 'working';
   if (working) set('canvas', '✓ Working', 'ok', 'Signed in ' + fmtDate(c.saved));
   else if (c.state === 'expired') set('canvas', 'Expired', 'bad', 'Signed in ' + fmtDate(c.saved) + ' · ran out');
+  else if (c.state === 'unreachable') set('canvas', "Can't reach Canvas", 'warn', 'Check your connection, or try again in a few minutes');
   else set('canvas', 'Not signed in', 'muted');
 
   const p = s.piazza.state;
   if (p === 'ready') set('piazza', '✓ Ready', 'ok');
   else if (p === 'first_use') set('piazza', 'Signs in on first use', 'muted');
-  else set('piazza', 'Needs Canvas', c.state === 'never' ? 'muted' : 'bad');
+  else set('piazza', 'Needs Canvas', c.state === 'expired' ? 'bad' : 'muted');
 
   const days = s.duo.days_left;
   if (days === null) set('duo', 'Will ask next time', 'muted');

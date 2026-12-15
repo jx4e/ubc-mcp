@@ -84,6 +84,20 @@ async def test_failed_probe_after_reaching_canvas_saves_nothing(tmp_path):
     assert not (tmp_path / "sign-in.lock").exists()
 
 
+async def test_unreachable_probe_after_sign_in_propagates_and_saves_nothing(tmp_path):
+    store = FileSessionStore(tmp_path)
+
+    async def offline(session, target):
+        raise ServiceUnreachable("Can't reach Canvas right now.")
+
+    with pytest.raises(ServiceUnreachable, match="Can't reach Canvas"):
+        await sign_in("jake", CANVAS, sessions=store, window=FakeWindow(state_with_duo(20)),
+                      root=tmp_path, probe=offline)
+    assert store.load("jake", "canvas") is None
+    assert not (tmp_path / "device.json").exists()
+    assert not (tmp_path / "sign-in.lock").exists()
+
+
 def test_lock_held_by_a_live_other_pid_raises(tmp_path):
     (tmp_path / "sign-in.lock").write_text(str(os.getppid()))
     with pytest.raises(SignInInProgress):
