@@ -204,3 +204,47 @@ async def test_clear_after_close_clears_and_closes_the_cleaner():
 def test_load_device_treats_naive_value_as_utc(tmp_path, raw):
     (tmp_path / "device.json").write_text(f'{{"duo_trust_expires_at": "{raw}"}}')
     assert load_device(tmp_path).duo_trust_expires_at == datetime(2026, 12, 20, tzinfo=UTC)
+
+
+# --- launch failures become messages a student can act on ---
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "BrowserType.launch_persistent_context: Executable doesn't exist at "
+        "/Users/x/Library/Caches/ms-playwright/chromium-1140/chrome-mac/Chromium.app",
+    ],
+)
+def test_missing_chromium_maps_to_reinstall_message(raw):
+    from ubc_mcp.auth.errors import BrowserMissing
+    from ubc_mcp.auth.manual import launch_error
+
+    err = launch_error(raw)
+    assert isinstance(err, BrowserMissing)
+    assert str(err) == "The sign-in browser isn't installed. Reinstall ubc-mcp, then try again."
+    assert "/Users/x" not in str(err)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "Looks like you launched a headed browser without having a XServer running.\n"
+        "Set either 'headless: true' or use 'xvfb-run <your-playwright-app>'",
+        "Missing X server or $DISPLAY",
+        "[pid=1][err] Error: cannot open display: :0",
+    ],
+)
+def test_no_display_maps_to_window_message(raw):
+    from ubc_mcp.auth.errors import BrowserMissing
+    from ubc_mcp.auth.manual import launch_error
+
+    err = launch_error(raw)
+    assert isinstance(err, BrowserMissing)
+    assert str(err) == "Couldn't open a browser window on this computer."
+
+
+def test_other_launch_errors_are_not_mapped():
+    from ubc_mcp.auth.manual import launch_error
+
+    assert launch_error("Target page, context or browser has been closed") is None

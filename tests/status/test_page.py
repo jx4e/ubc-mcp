@@ -255,6 +255,18 @@ async def test_unexpected_error_shows_generic_message(tmp_path):
     }
 
 
+async def test_missing_browser_shows_its_own_message(tmp_path):
+    from ubc_mcp.auth.errors import BrowserMissing
+
+    message = "The sign-in browser isn't installed. Reinstall ubc-mcp, then try again."
+    page = _make(tmp_path, window=FakeWindow(raises=BrowserMissing(message)))
+    async with _client(page) as c:
+        await c.post(_base(page) + "/sign-in")
+        await page.sign_in_task
+        s = (await c.get(_base(page) + "/state")).json()
+    assert s["sign_in"] == {"state": "error", "message": message}
+
+
 async def test_sign_out_keeps_device_record(tmp_path):
     _save(tmp_path)
     _save(tmp_path, "piazza")

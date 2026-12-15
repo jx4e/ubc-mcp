@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
-from .errors import LoginCancelled, ServiceUnreachable, SignInInProgress
+from .errors import BrowserMissing, LoginCancelled, ServiceUnreachable, SignInInProgress
 from .flow import CHROMIUM_ARGS, probe_session
 from .session import Session
 from .stores import FILE_MODE, SessionStore, _mkdir_private, _write_private
@@ -218,6 +218,24 @@ async def clear_after_close(launch, clear) -> None:
                 pass
 
 
+BROWSER_NOT_INSTALLED = "The sign-in browser isn't installed. Reinstall ubc-mcp, then try again."
+NO_DISPLAY = "Couldn't open a browser window on this computer."
+
+_NO_DISPLAY_MARKERS = ("xserver", "x server", "$display", "cannot open display")
+
+
+def launch_error(message: str) -> BrowserMissing | None:
+    """Map Playwright's launch failure text to a message a student can act on.
+    None for anything we don't recognise (the caller re-raises it). The raw
+    text is never shown: it carries local paths and terminal commands."""
+    lowered = message.lower()
+    if "executable doesn't exist" in lowered:
+        return BrowserMissing(BROWSER_NOT_INSTALLED)
+    if any(marker in lowered for marker in _NO_DISPLAY_MARKERS):
+        return BrowserMissing(NO_DISPLAY)
+    return None
+
+
 class PlaywrightWindow:
     """Headed Chromium on a persistent profile. Code navigates once; after
     that only the user acts."""
@@ -232,9 +250,15 @@ class PlaywrightWindow:
                 await context.clear_cookies(domain=domain)
 
         async with async_playwright() as p:
-            context = await p.chromium.launch_persistent_context(
-                str(profile_dir), headless=False, args=CHROMIUM_ARGS, viewport=None
-            )
+            try:
+                context = await p.chromium.launch_persistent_context(
+                    str(profile_dir), headless=False, args=CHROMIUM_ARGS, viewport=None
+                )
+            except PlaywrightError as exc:
+                mapped = launch_error(str(exc))
+                if mapped is None:
+                    raise
+                raise mapped from None
             closed: asyncio.Future = asyncio.get_running_loop().create_future()
             try:
                 def on_close(*_args) -> None:

@@ -33,3 +33,8 @@ class SignInRequired(UbcAuthError):
 
 class SignInInProgress(UbcAuthError):
     """Another sign-in window is already open."""
+
+
+class BrowserMissing(UbcAuthError):
+    """The sign-in browser can't be started: Chromium isn't installed, or
+    there is no display to open a window on."""
