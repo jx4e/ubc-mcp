@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UBC for Claude</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --primary: #0b5fff; --ok: #1a7f37; --bad: #c62828; --warn: #b26a00;
+    --line: rgba(128,128,128,.3); --muted: rgba(128,128,128,.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ok: #3fb950; --bad: #ff6b6b; --warn: #e3a33b; --primary: #3d7eff; }
+  }
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; }
+  main { max-width: 760px; margin: 0 auto; padding: 2rem 1.25rem 1.5rem; }
+  [hidden] { display: none !important; }
+
+  .top { display: flex; flex-wrap: wrap; gap: .75rem 1rem;
+         justify-content: space-between; align-items: center; }
+  h1 { font-size: 1.3rem; font-weight: 650; margin: 0; }
+  .hint { font-size: .85rem; opacity: .7; margin: .5rem 0 0; }
+
+  .btn { display: inline-flex; align-items: center; gap: .5rem; font: inherit;
+         font-weight: 600; font-size: .9rem; padding: .5rem .9rem; border-radius: 8px;
+         cursor: pointer; border: 1px solid transparent; }
+  .btn.primary { background: var(--primary); color: #fff; }
+  .btn.secondary { background: transparent; color: inherit; border-color: var(--line); }
+  .btn.secondary:hover:not(:disabled) { background: var(--muted); }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn:disabled { cursor: default; opacity: .75; }
+  .btn:focus-visible, .link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+  .spin { width: 1em; height: 1em; flex: none; border-radius: 50%;
+          border: 2px solid rgba(128,128,128,.35); border-top-color: currentColor;
+          animation: turn .9s linear infinite; }
+  @keyframes turn { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
+
+  .msg { margin: 1rem 0 0; padding: .65rem .85rem; border-radius: 10px;
+         border: 1px solid var(--line); font-size: .9rem; }
+  .msg:empty { display: none; }
+  .msg.ok { color: var(--ok); border-color: currentColor; }
+  .msg.error { color: var(--bad); border-color: currentColor; }
+  .msg.ok::before { content: "\2713\00a0 "; }
+  .msg.error::before { content: "\2717\00a0 "; }
+
+  .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1.25rem; }
+  @media (max-width: 600px) { .panels { grid-template-columns: 1fr; } }
+  .panel { border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.1rem; }
+  h2 { font-size: .75rem; font-weight: 600; text-transform: uppercase;
+       letter-spacing: .06em; opacity: .65; margin: 0 0 .5rem; }
+  dl { margin: 0; }
+  .row { display: flex; flex-wrap: wrap; justify-content: space-between;
+         gap: 0 1rem; padding: .55rem 0; border-top: 1px solid var(--muted); }
+  .row:first-child { border-top: 0; padding-top: .2rem; }
+  dt { font-weight: 500; }
+  dd { margin: 0; text-align: right; }
+  dd.sub { flex-basis: 100%; text-align: left; font-size: .8rem; opacity: .65; }
+  dd.sub:empty { display: none; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .warn { color: var(--warn); } .muted { opacity: .7; }
+  .panel .btn { margin-top: .6rem; width: 100%; justify-content: center;
+                font-weight: 500; font-size: .85rem; }
+
+  footer { margin-top: 1.25rem; font-size: .8rem; opacity: .75;
+           display: flex; flex-wrap: wrap; gap: .25rem .5rem; align-items: center; }
+  .link { font: inherit; color: inherit; background: none; border: 0; padding: 0;
+          cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  .link:disabled { cursor: default; opacity: .5; }
+  #offline { color: var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1>UBC for Claude</h1>
+    <button id="signin" class="btn primary" type="button">
+      <span class="spin" id="spin" aria-hidden="true" hidden></span>
+      <span id="signin-label">Sign in with CWL</span>
+    </button>
+  </header>
+  <p class="hint" id="hint">A window opens on UBC's login page. Type your CWL password
+    and approve Duo there. This page never sees your password.</p>
+  <div id="msg" class="msg" role="status" aria-live="polite"></div>
+
+  <div class="panels">
+    <section class="panel" aria-labelledby="h-signin">
+      <h2 id="h-signin">Sign-in</h2>
+      <dl>
+        <div class="row"><dt>Canvas</dt><dd id="canvas" class="muted">Checking…</dd>
+          <dd class="sub" id="canvas-sub"></dd></div>
+        <div class="row"><dt>Piazza</dt><dd id="piazza" class="muted">Checking…</dd>
+          <dd class="sub" id="piazza-sub"></dd></div>
+        <div class="row"><dt>Duo</dt><dd id="duo" class="muted">Checking…</dd>
+          <dd class="sub" id="duo-sub"></dd></div>
+      </dl>
+    </section>
+
+    <section class="panel" aria-labelledby="h-installs">
+      <h2 id="h-installs">Installed in</h2>
+      <dl>
+        <div class="row"><dt>Claude Desktop</dt><dd id="desktop" class="muted">Checking…</dd>
+          <dd class="sub" id="desktop-sub"></dd></div>
+        <div class="row"><dt>Claude Code</dt><dd id="code" class="muted">Checking…</dd>
+          <dd class="sub" id="code-sub"></dd></div>
+      </dl>
+      <button id="enable" class="btn secondary" type="button" hidden>
+        Make available in all Claude Code projects</button>
+    </section>
+  </div>
+
+  <footer>
+    <button id="signout" class="link" type="button">Sign out</button>
+    <span aria-hidden="true">·</span>
+    <button id="forget" class="link" type="button">Forget this device</button>
+    <span id="offline" hidden>· Can't reach the UBC helper. Is Claude still open?</span>
+  </footer>
+</main>
+<script>
+const BASE = "__BASE_PATH__";
+const $ = (id) => document.getElementById(id);
+let note = {text: '', kind: ''};   // what the status line says
+let lastSignIn = 'idle|';          // so a sign-in message shows once, when it changes
+let busy = false;                  // an action request is in flight
+let polling = false;
+
+function fmtDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const opts = {month: 'short', day: 'numeric'};
+  if (y !== new Date().getFullYear()) opts.year = 'numeric';
+  return date.toLocaleDateString(undefined, opts);
+}
+
+function set(id, text, cls, sub, title) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = cls || '';
+  el.title = title || '';
+  $(id + '-sub').textContent = sub || '';
+}
+
+function folderName(path) {
+  return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
+}
+
+// One function decides what is on screen, from one state object.
+function render(s) {
+  const c = s.canvas, working = c.state === 'working';
+  if (working) set('canvas', '✓ Working', 'ok', 'Signed in ' + fmtDate(c.saved));
+  else if (c.state === 'expired') set('canvas', 'Expired', 'bad', 'Signed in ' + fmtDate(c.saved) + ' · ran out');
+  else set('canvas', 'Not signed in', 'muted');
+
+  const p = s.piazza.state;
+  if (p === 'ready') set('piazza', '✓ Ready', 'ok');
+  else if (p === 'first_use') set('piazza', 'Signs in on first use', 'muted');
+  else set('piazza', 'Needs Canvas', c.state === 'never' ? 'muted' : 'bad');
+
+  const days = s.duo.days_left;
+  if (days === null) set('duo', 'Will ask next time', 'muted');
+  else set('duo', 'Remembered, ' + days + (days === 1 ? ' day' : ' days') + ' left', 'ok',
+           "You won't need to approve Duo until then.");
+
+  const i = s.installs;
+  if (i.desktop === 'yes') set('desktop', '✓ Installed', 'ok', 'Available in all chats');
+  else if (i.desktop === 'no') set('desktop', 'Not installed', 'muted');
+  else set('desktop', "Couldn't check", 'warn');
+
+  if (i.code === 'user') set('code', '✓ Everywhere', 'ok', 'Available in every project');
+  else if (i.code === 'project') set('code', 'Only in ' + i.code_projects.map(folderName).join(', '),
+                                     'warn', '', i.code_projects.join('\n'));
+  else if (i.code === 'no') set('code', 'Not installed', 'muted');
+  else set('code', "Couldn't check", 'warn');
+  $('enable').hidden = !s.can_enable_user_scope;
+
+  const si = s.sign_in, key = si.state + '|' + si.message;
+  if (key !== lastSignIn) {
+    lastSignIn = key;
+    if (si.state !== 'idle') note = {text: si.message, kind: si.state === 'ok' ? 'ok' : si.state === 'error' ? 'error' : ''};
+  }
+  const waiting = si.state === 'running' || si.state === 'elsewhere';
+  const btn = $('signin');
+  btn.disabled = waiting || busy;
+  btn.className = 'btn ' + (working && !waiting ? 'secondary' : 'primary');
+  $('spin').hidden = !waiting;
+  $('signin-label').textContent =
+    si.state === 'running' ? 'Finish signing in in the window that opened…'
+    : si.state === 'elsewhere' ? 'Signing in in another window…'
+    : working ? 'Sign in again' : 'Sign in with CWL';
+  $('hint').hidden = working || waiting;
+
+  $('signout').disabled = busy || (c.state === 'never' && p !== 'ready');
+  $('forget').disabled = busy || waiting;
+  showNote();
+}
+
+function showNote() {
+  $('msg').textContent = note.text;
+  $('msg').className = 'msg ' + note.kind;
+}
+
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    const r = await fetch(BASE + '/state', {cache: 'no-store'});
+    if (!r.ok) throw new Error();
+    $('offline').hidden = true;
+    render(await r.json());
+  } catch (_) {
+    $('offline').hidden = false;
+  } finally {
+    polling = false;
+  }
+}
+
+async function act(path, button) {
+  busy = true;
+  button.disabled = true;
+  try {
+    const r = await fetch(BASE + path, {method: 'POST'});
+    const body = await r.json().catch(() => ({}));
+    if (body.message) {
+      note = {text: body.message, kind: r.ok ? 'ok' : 'error'};
+      showNote();
+    }
+  } catch (_) {
+    note = {text: "Can't reach the UBC helper. Is Claude still open?", kind: 'error'};
+    showNote();
+  } finally {
+    busy = false;
+    await poll();
+  }
+}
+
+$('signin').addEventListener('click', () => act('/sign-in', $('signin')));
+$('signout').addEventListener('click', () => act('/sign-out', $('signout')));
+$('forget').addEventListener('click', () => {
+  if (confirm("Forget this device? You'll be signed out, and Duo will ask you to approve again next time.")) {
+    act('/forget-device', $('forget'));
+  }
+});
+$('enable').addEventListener('click', () => act('/enable-user-scope', $('enable')));
+
+poll();
+setInterval(poll, 1500);
+</script>
+</body>
+</html>
