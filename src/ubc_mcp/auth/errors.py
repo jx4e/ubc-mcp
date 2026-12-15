@@ -29,3 +29,16 @@ class SessionExpired(UbcAuthError):
 
 class ServiceUnreachable(UbcAuthError):
     """Network failure, or the UBC service is down."""
+
+
+class SignInRequired(UbcAuthError):
+    """No usable session: the user must sign in from the status page.
+    `never` is True when no session was ever saved (first run)."""
+
+    def __init__(self, message: str, never: bool = False) -> None:
+        super().__init__(message)
+        self.never = never
+
+
+class SignInInProgress(UbcAuthError):
+    """Another sign-in window is already open."""
