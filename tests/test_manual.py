@@ -262,3 +262,54 @@ def test_other_launch_errors_are_not_mapped():
     from ubc_mcp.auth.manual import launch_error
 
     assert launch_error("Target page, context or browser has been closed") is None
+
+
+# --- which cookies a sign-in clears ---
+
+
+def test_cleared_domains_cover_the_whole_ubc_family_and_never_duo():
+    from ubc_mcp.auth.manual import ubc_cookie_domains
+
+    cookies = [
+        {"name": "a", "domain": "canvas.ubc.ca"},
+        {"name": "b", "domain": ".ubc.ca"},
+        {"name": "c", "domain": "ubc.ca"},
+        {"name": "d", "domain": ".authentication.ubc.ca"},
+        {"name": "e", "domain": "cwl.it.ubc.ca"},
+        {"name": "f", "domain": "api-x.duosecurity.com"},
+        {"name": "g", "domain": ".duosecurity.com"},
+        {"name": "h", "domain": "notubc.ca"},
+        {"name": "i", "domain": "ubc.ca.evil.example"},
+        {"name": "j", "domain": "CANVAS.UBC.CA"},
+        {"name": "k"},
+    ]
+    domains = ubc_cookie_domains(cookies)
+    assert set(domains) == {
+        "canvas.ubc.ca", ".ubc.ca", "ubc.ca", ".authentication.ubc.ca",
+        "cwl.it.ubc.ca", "CANVAS.UBC.CA",
+    }
+    assert len(domains) == len(set(domains))
+
+
+async def test_clear_ubc_cookies_clears_found_and_known_domains_only():
+    from ubc_mcp.auth.manual import clear_ubc_cookies
+
+    class Context:
+        def __init__(self):
+            self.cleared = []
+
+        async def cookies(self):
+            return [
+                {"name": "sso", "domain": ".ubc.ca"},
+                {"name": "t", "domain": "api-x.duosecurity.com"},
+            ]
+
+        async def clear_cookies(self, domain=None):
+            assert domain is not None  # never a bare clear: Duo must survive
+            self.cleared.append(domain)
+
+    ctx = Context()
+    await clear_ubc_cookies(ctx)
+    assert ".ubc.ca" in ctx.cleared
+    assert {"canvas.ubc.ca", "authentication.ubc.ca", "ubc.ca"} <= set(ctx.cleared)
+    assert not any("duosecurity" in d for d in ctx.cleared)

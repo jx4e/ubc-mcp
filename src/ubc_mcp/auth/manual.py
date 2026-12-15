@@ -4,9 +4,9 @@ approves Duo themselves. We only watch for the window to land on the service,
 then capture the resulting session.
 
 The window uses a persistent profile so Duo's "remember this device" cookie
-survives between sign-ins. Canvas and CWL cookies are cleared from that profile
-at the start and end of every sign-in, so it only ever keeps Duo's cookies and
-never silently signs the user in. No password, cookie value or storage_state
+survives between sign-ins. Every ubc.ca cookie (Canvas, CWL and CWL's SSO
+cookie) is cleared from that profile at the start and end of every sign-in,
+so it only ever keeps Duo's cookies and never silently signs the user in. No password, cookie value or storage_state
 may appear in any message or log here.
 """
 
@@ -24,17 +24,45 @@ from .errors import BrowserMissing, LoginCancelled, ServiceUnreachable, SignInIn
 from .flow import CHROMIUM_ARGS, probe_session
 from .session import Session
 from .stores import FILE_MODE, SessionStore, _mkdir_private, _write_private
-from .targets import ServiceTarget
+from .targets import ServiceTarget, host_matches
 
 SIGN_IN_TIMEOUT: float = 600.0  # 10 minutes: enough for a slow Duo push
 
-# Cookie domains cleared around every sign-in. Duo's are deliberately absent.
-_CLEARED_DOMAINS = (
+# Every cookie on ubc.ca or a subdomain (Canvas, CWL, and any SSO cookie CWL
+# sets on .ubc.ca) is cleared around every sign-in. Duo's live on
+# duosecurity.com and are deliberately kept. Playwright's clear_cookies
+# matches a domain exactly, so the domains actually present are read from
+# the profile; the usual ones below are always cleared too.
+UBC_DOMAIN = "ubc.ca"
+_KNOWN_DOMAINS = (
+    "ubc.ca",
+    ".ubc.ca",
     "canvas.ubc.ca",
     ".canvas.ubc.ca",
     "authentication.ubc.ca",
     ".authentication.ubc.ca",
 )
+
+
+def ubc_cookie_domains(cookies) -> list[str]:
+    """The distinct cookie domains, as Playwright spells them, that are
+    ubc.ca or a subdomain of it. Never anything else."""
+    found: list[str] = []
+    for cookie in cookies:
+        domain = cookie.get("domain") or ""
+        if host_matches(domain.lstrip(".").lower(), UBC_DOMAIN) and domain not in found:
+            found.append(domain)
+    return found
+
+
+async def clear_ubc_cookies(context) -> None:
+    """Clear every ubc.ca-family cookie from a browser context, keeping Duo's."""
+    domains = list(_KNOWN_DOMAINS)
+    for domain in ubc_cookie_domains(await context.cookies()):
+        if domain not in domains:
+            domains.append(domain)
+    for domain in domains:
+        await context.clear_cookies(domain=domain)
 
 
 class SignInWindow(Protocol):
@@ -245,10 +273,6 @@ class PlaywrightWindow:
         from playwright.async_api import TimeoutError as PlaywrightTimeout
         from playwright.async_api import async_playwright
 
-        async def clear(context) -> None:
-            for domain in _CLEARED_DOMAINS:
-                await context.clear_cookies(domain=domain)
-
         async with async_playwright() as p:
             try:
                 context = await p.chromium.launch_persistent_context(
@@ -266,7 +290,7 @@ class PlaywrightWindow:
                         closed.set_result(None)
 
                 context.on("close", on_close)
-                await clear(context)
+                await clear_ubc_cookies(context)
                 page = context.pages[0] if context.pages else await context.new_page()
                 page.on("close", on_close)
                 try:
@@ -304,11 +328,11 @@ class PlaywrightWindow:
 
                 return await context.storage_state()
             finally:
-                # Runs on success, cancel and timeout alike, so Canvas and CWL
-                # cookies never stay in the profile.
+                # Runs on success, cancel and timeout alike, so no ubc.ca
+                # cookie ever stays in the profile.
                 try:
                     try:
-                        await clear(context)
+                        await clear_ubc_cookies(context)
                     except PlaywrightError:
                         await asyncio.sleep(0)  # let a pending close event land
                         if closed.done():
@@ -322,7 +346,7 @@ class PlaywrightWindow:
                                     args=CHROMIUM_ARGS,
                                     timeout=10_000,
                                 ),
-                                clear,
+                                clear_ubc_cookies,
                             )
                 finally:
                     try:
